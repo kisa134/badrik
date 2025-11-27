@@ -380,41 +380,29 @@ class BadrikGame {
     }
     
     createWorld() {
-        // === TERRAIN 200x200 ===
-        const size = this.MAP_SIZE;
-        const segments = 80;
-        const terrainGeo = new THREE.PlaneGeometry(size, size, segments, segments);
-        const positions = terrainGeo.attributes.position.array;
-        
-        // Применяем высоту к каждой вершине
-        for (let i = 0; i < positions.length; i += 3) {
-            const x = positions[i];
-            const y = positions[i + 1];
-            positions[i + 2] = this.getTerrainHeight(x, y);
-        }
-        
-        terrainGeo.computeVertexNormals();
-        
-        const terrainMat = new THREE.MeshStandardMaterial({
-            color: 0x4a9a4a,
-            roughness: 0.9,
-            side: THREE.DoubleSide
+        // === ЗАГРУЖАЕМ TERRAIN ИЗ BLENDER ===
+        this.loader.load('models/terrain.glb', (gltf) => {
+            this.terrain = gltf.scene.children[0];
+            this.terrain.receiveShadow = true;
+            this.terrain.traverse(c => {
+                if (c.isMesh) {
+                    c.receiveShadow = true;
+                    // Материал из Blender или свой
+                    c.material = new THREE.MeshStandardMaterial({
+                        color: 0x4a9a4a,
+                        roughness: 0.9,
+                        side: THREE.DoubleSide
+                    });
+                }
+            });
+            this.scene.add(this.terrain);
+            console.log('🏔️ Terrain загружен из Blender!');
+            
+            // После загрузки terrain создаём объекты
+            this.createCampZone();
+            this.createForestZone();
+            this.createMountainZone();
         });
-        
-        this.terrain = new THREE.Mesh(terrainGeo, terrainMat);
-        this.terrain.rotation.x = -Math.PI / 2;
-        this.terrain.receiveShadow = true;
-        this.scene.add(this.terrain);
-        console.log('🏔️ Terrain создан!');
-        
-        // === ЗОНА 1: ПОЛЯНА (центр) ===
-        this.createCampZone();
-        
-        // === ЗОНА 2: ЛЕС ===
-        this.createForestZone();
-        
-        // === ЗОНА 3: ГОРЫ ===
-        this.createMountainZone();
         
         console.log('☀️ Мир загружается...');
     }
@@ -641,49 +629,6 @@ class BadrikGame {
             }
             console.log('🪵 Пеньки добавлены!');
         });
-        
-        // === ТРАВА (InstancedMesh для производительности) ===
-        this.createGrass();
-    }
-    
-    createGrass() {
-        // Простая трава - много маленьких конусов
-        const grassGeo = new THREE.ConeGeometry(0.05, 0.3, 4);
-        const grassMat = new THREE.MeshLambertMaterial({ 
-            color: 0x3d7a3d,
-            side: THREE.DoubleSide 
-        });
-        
-        const grassCount = 3000;
-        const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
-        
-        const dummy = new THREE.Object3D();
-        let placed = 0;
-        
-        for (let i = 0; i < grassCount; i++) {
-            const x = (Math.random() - 0.5) * 170;
-            const z = (Math.random() - 0.5) * 170;
-            
-            const distFromCenter = Math.sqrt(x * x + z * z);
-            if (distFromCenter > this.MAP_EDGE) continue;
-            
-            const y = this.getTerrainHeight(x, z);
-            
-            dummy.position.set(x, y + 0.1, z);
-            dummy.rotation.y = Math.random() * Math.PI * 2;
-            dummy.rotation.x = (Math.random() - 0.5) * 0.3;
-            const s = 0.8 + Math.random() * 0.5;
-            dummy.scale.set(s, s + Math.random(), s);
-            dummy.updateMatrix();
-            
-            grassMesh.setMatrixAt(placed, dummy.matrix);
-            placed++;
-        }
-        
-        grassMesh.instanceMatrix.needsUpdate = true;
-        grassMesh.receiveShadow = true;
-        this.scene.add(grassMesh);
-        console.log(`🌿 Трава посажена (${placed} травинок)!`);
     }
     
     createMountainZone() {
