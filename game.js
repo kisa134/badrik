@@ -70,7 +70,15 @@ class BadrikGame {
         this.velocityY = 0;
         this.gravity = -15;
         this.jumpForce = 5;
-        this.groundY = 0; // Базовая высота
+        this.groundY = 0;
+        
+        // Raycasting для terrain
+        this.raycaster = new THREE.Raycaster();
+        this.downDirection = new THREE.Vector3(0, -1, 0);
+        this.terrain = null;
+        
+        // Коллизии (деревья, камни)
+        this.colliders = [];
         
         // Мобильное управление
         this.isMobile = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
@@ -247,9 +255,9 @@ class BadrikGame {
     initThreeJS() {
         this.scene = new THREE.Scene();
         
-        // ДНЕВНОЕ небо - голубое!
-        this.scene.background = new THREE.Color(0x87CEEB);
-        this.scene.fog = new THREE.FogExp2(0x87CEEB, 0.008);
+        // "ЗОЛОТОЙ ЧАС" - тёплое небо
+        this.scene.background = new THREE.Color(0xFFE4B5);
+        this.scene.fog = new THREE.FogExp2(0xFFDAAB, 0.006);
         
         const canvas = document.getElementById('gameCanvas');
         this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
@@ -270,36 +278,70 @@ class BadrikGame {
 
     
     setupLights() {
-        // === СОЛНЦЕ - яркое! ===
-        this.sunLight = new THREE.DirectionalLight(0xffffff, 1.5);
-        this.sunLight.position.set(50, 80, 30);
+        // === СОЛНЦЕ "ЗОЛОТОЙ ЧАС" - тёплое! ===
+        this.sunLight = new THREE.DirectionalLight(0xFFD280, 1.8);
+        this.sunLight.position.set(80, 60, 40); // Низкое солнце
         this.sunLight.castShadow = true;
-        this.sunLight.shadow.camera.left = -30;
-        this.sunLight.shadow.camera.right = 30;
-        this.sunLight.shadow.camera.top = 30;
-        this.sunLight.shadow.camera.bottom = -30;
+        this.sunLight.shadow.camera.left = -60;
+        this.sunLight.shadow.camera.right = 60;
+        this.sunLight.shadow.camera.top = 60;
+        this.sunLight.shadow.camera.bottom = -60;
         this.sunLight.shadow.mapSize.width = 2048;
         this.sunLight.shadow.mapSize.height = 2048;
         this.sunLight.shadow.bias = -0.0001;
         this.scene.add(this.sunLight);
         
-        // Ambient свет
-        this.scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+        // Ambient - тёплый
+        this.scene.add(new THREE.AmbientLight(0xFFF5E6, 0.4));
         
-        // Hemisphere: голубое небо, зелёная земля
-        this.scene.add(new THREE.HemisphereLight(0x87CEEB, 0x3d5c3d, 0.6));
+        // Hemisphere: тёплое небо, тёплая земля
+        this.scene.add(new THREE.HemisphereLight(0xFFE4B5, 0x8B7355, 0.5));
         
-        // Свет от костра (слабый днём)
-        this.fireLight = new THREE.PointLight(0xff6600, 1, 8);
-        this.fireLight.position.set(0, 0.5, 0);
+        // Свет от костра (поляна)
+        this.fireLight = new THREE.PointLight(0xff6600, 2, 15);
+        this.fireLight.position.set(this.CAMP_X, 0.5, this.CAMP_Z);
         this.scene.add(this.fireLight);
         
-        this.fireLight2 = new THREE.PointLight(0xff4400, 0.5, 5);
-        this.fireLight2.position.set(0, 0.3, 0);
+        this.fireLight2 = new THREE.PointLight(0xff4400, 1, 10);
+        this.fireLight2.position.set(this.CAMP_X, 0.3, this.CAMP_Z);
         this.scene.add(this.fireLight2);
     }
     
-    // === ФУНКЦИЯ ВЫСОТЫ TERRAIN ===
+    // === RAYCAST ДЛЯ ТОЧНОЙ ВЫСОТЫ TERRAIN ===
+    getTerrainHeightRaycast(x, z) {
+        if (!this.terrain) {
+            return this.getTerrainHeight(x, z);
+        }
+        
+        // Пускаем луч сверху вниз
+        const rayOrigin = new THREE.Vector3(x, 50, z);
+        this.raycaster.set(rayOrigin, this.downDirection);
+        
+        const intersects = this.raycaster.intersectObject(this.terrain);
+        
+        if (intersects.length > 0) {
+            return intersects[0].point.y;
+        }
+        
+        // Fallback на формулу
+        return this.getTerrainHeight(x, z);
+    }
+    
+    // === ПРОВЕРКА КОЛЛИЗИЙ ===
+    checkCollision(newX, newZ, radius = 0.5) {
+        for (const col of this.colliders) {
+            const dx = newX - col.x;
+            const dz = newZ - col.z;
+            const dist = Math.sqrt(dx * dx + dz * dz);
+            
+            if (dist < radius + col.radius) {
+                return true; // Есть столкновение
+            }
+        }
+        return false;
+    }
+    
+    // === ФУНКЦИЯ ВЫСОТЫ TERRAIN (формула) ===
     getTerrainHeight(x, z) {
         // Расстояние от центра карты
         const distFromCenter = Math.sqrt(x * x + z * z);
@@ -517,6 +559,7 @@ class BadrikGame {
     createForestZone() {
         // Лес покрывает всю карту кроме поляны и гор
         this.loader.load('models/pine.glb', (gltf) => {
+            let treeCount = 0;
             for (let i = 0; i < 200; i++) {
                 // Случайная позиция на карте
                 const x = (Math.random() - 0.5) * 160;
@@ -525,6 +568,10 @@ class BadrikGame {
                 // Пропускаем зону поляны
                 const distFromCamp = Math.sqrt((x - this.CAMP_X) ** 2 + (z - this.CAMP_Z) ** 2);
                 if (distFromCamp < this.CAMP_RADIUS + 15) continue;
+                
+                // Пропускаем зону spawn
+                const distFromSpawn = Math.sqrt((x - this.SPAWN_X) ** 2 + (z - this.SPAWN_Z) ** 2);
+                if (distFromSpawn < 8) continue;
                 
                 // Пропускаем зону гор
                 const distFromCenter = Math.sqrt(x * x + z * z);
@@ -544,8 +591,16 @@ class BadrikGame {
                     }
                 });
                 this.scene.add(pine);
+                
+                // Добавляем коллайдер для дерева
+                this.colliders.push({
+                    x: x,
+                    z: z,
+                    radius: 0.8 * s // Радиус зависит от размера
+                });
+                treeCount++;
             }
-            console.log('🌲 Лес создан (200 деревьев)!');
+            console.log(`🌲 Лес создан (${treeCount} деревьев)!`);
         });
         
         // Камни по всему лесу
@@ -565,6 +620,15 @@ class BadrikGame {
                 rock.scale.set(s, s, s);
                 rock.rotation.y = Math.random() * Math.PI * 2;
                 this.scene.add(rock);
+                
+                // Коллайдер для больших камней
+                if (s > 0.6) {
+                    this.colliders.push({
+                        x: x,
+                        z: z,
+                        radius: 0.5 * s
+                    });
+                }
             }
         });
     }
@@ -997,8 +1061,8 @@ class BadrikGame {
         if (!this.dog) return;
         if (this.state === 'sitting' || this.state === 'laying') return;
         
-        // Получаем высоту terrain под собакой
-        const terrainY = this.getTerrainHeight(this.dog.position.x, this.dog.position.z);
+        // Получаем высоту terrain (raycast или формула)
+        const terrainY = this.getTerrainHeightRaycast(this.dog.position.x, this.dog.position.z);
         this.groundY = terrainY;
         
         // === ФИЗИКА ПРЫЖКА ===
@@ -1043,14 +1107,37 @@ class BadrikGame {
             const worldX = Math.sin(camDir) * moveForward + Math.sin(camDir + Math.PI/2) * moveRight;
             const worldZ = Math.cos(camDir) * moveForward + Math.cos(camDir + Math.PI/2) * moveRight;
             
-            // Скорость: Shift = ходьба, джойстик < 0.6 = ходьба
+            // Скорость
             const joystickMagnitude = Math.sqrt(this.joystickData.x ** 2 + this.joystickData.y ** 2);
             const isWalking = this.keys['shift'] || (this.joystickData.active && joystickMagnitude < 0.6);
             let speed = isWalking ? this.walkSpeed : this.runSpeed;
             if (this.isJumping) speed *= 0.7;
             
-            this.dog.position.x += worldX * speed * delta;
-            this.dog.position.z += worldZ * speed * delta;
+            // Новая позиция
+            const newX = this.dog.position.x + worldX * speed * delta;
+            const newZ = this.dog.position.z + worldZ * speed * delta;
+            
+            // === ПРОВЕРКА КОЛЛИЗИЙ ===
+            if (!this.checkCollision(newX, newZ, 0.4)) {
+                this.dog.position.x = newX;
+                this.dog.position.z = newZ;
+            } else {
+                // Пробуем двигаться только по X или Z (скольжение вдоль стены)
+                if (!this.checkCollision(newX, this.dog.position.z, 0.4)) {
+                    this.dog.position.x = newX;
+                } else if (!this.checkCollision(this.dog.position.x, newZ, 0.4)) {
+                    this.dog.position.z = newZ;
+                }
+            }
+            
+            // === ОГРАНИЧЕНИЕ КАРТЫ ===
+            const distFromCenter = Math.sqrt(this.dog.position.x ** 2 + this.dog.position.z ** 2);
+            if (distFromCenter > this.MAP_EDGE + 5) {
+                // Выталкиваем обратно
+                const angle = Math.atan2(this.dog.position.z, this.dog.position.x);
+                this.dog.position.x = Math.cos(angle) * (this.MAP_EDGE + 5);
+                this.dog.position.z = Math.sin(angle) * (this.MAP_EDGE + 5);
+            }
             
             // Плавный поворот
             const targetAngle = Math.atan2(worldX, worldZ);
