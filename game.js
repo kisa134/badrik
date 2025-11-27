@@ -1387,29 +1387,56 @@ class BadrikGame {
         ];
         
         let currentDialogue = 0;
+        let typeInterval = null;
+        let isTyping = false;
+        let currentText = '';
+        let textEl = null;
         
         const showDialogue = (index) => {
             const d = dialogues[index];
             document.querySelector('.speaker').textContent = d.speaker;
             
-            // Эффект печатающегося текста
-            const textEl = document.getElementById('dialogue-text');
+            // Скрываем кнопки пока печатается текст
+            const choicesEl = document.getElementById('dialogue-choices');
+            choicesEl.innerHTML = '';
+            
+            textEl = document.getElementById('dialogue-text');
             textEl.textContent = '';
+            currentText = d.text;
             let charIndex = 0;
-            const typeInterval = setInterval(() => {
+            isTyping = true;
+            
+            // Клик ускоряет печать
+            const skipTyping = () => {
+                if (isTyping) {
+                    clearInterval(typeInterval);
+                    textEl.textContent = currentText;
+                    isTyping = false;
+                    showChoices(d.choices);
+                }
+            };
+            
+            // Добавляем обработчик клика на весь диалог
+            dialogBox.onclick = skipTyping;
+            
+            typeInterval = setInterval(() => {
                 if (charIndex < d.text.length) {
                     textEl.textContent += d.text[charIndex];
                     charIndex++;
                 } else {
                     clearInterval(typeInterval);
+                    isTyping = false;
                     showChoices(d.choices);
                 }
-            }, 30);
+            }, 25);  // Быстрее печать (было 30)
         };
         
         const showChoices = (choices) => {
             const choicesEl = document.getElementById('dialogue-choices');
             choicesEl.innerHTML = '';
+            
+            // Убираем обработчик клика с диалога
+            dialogBox.onclick = null;
             
             choices.forEach((choice, i) => {
                 const btn = document.createElement('button');
@@ -1431,7 +1458,8 @@ class BadrikGame {
                 btn.onmouseover = () => btn.style.background = 'rgba(255,150,50,0.4)';
                 btn.onmouseout = () => btn.style.background = 'rgba(255,150,50,0.2)';
                 
-                btn.onclick = () => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();  // Не срабатывает skipTyping
                     this.batFriendship += choice.friendship || 0;
                     
                     if (choice.next === 'end') {
@@ -1444,6 +1472,7 @@ class BadrikGame {
                             this.showNotification('Мила остаётся у костра...');
                         }
                     } else {
+                        // Сразу показываем следующий диалог
                         showDialogue(choice.next);
                     }
                 };
