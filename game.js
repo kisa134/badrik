@@ -238,9 +238,9 @@ class BadrikGame {
     initThreeJS() {
         this.scene = new THREE.Scene();
         
-        // Ночное небо с градиентом
-        this.scene.background = new THREE.Color(0x0a0a1a);
-        this.scene.fog = new THREE.FogExp2(0x0a0a1a, 0.025);
+        // ДНЕВНОЕ небо - голубое!
+        this.scene.background = new THREE.Color(0x87CEEB);
+        this.scene.fog = new THREE.FogExp2(0x87CEEB, 0.008);
         
         const canvas = document.getElementById('gameCanvas');
         this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
@@ -249,8 +249,6 @@ class BadrikGame {
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 0.8;
         
         window.addEventListener('resize', () => {
             if (!this.isInMenu) {
@@ -263,145 +261,42 @@ class BadrikGame {
 
     
     setupLights() {
-        // Лунный свет (холодный, синеватый)
-        this.moonLight = new THREE.DirectionalLight(0x4a6fa5, 0.4);
-        this.moonLight.position.set(-30, 40, -20);
-        this.moonLight.castShadow = true;
-        this.moonLight.shadow.camera.left = -50;
-        this.moonLight.shadow.camera.right = 50;
-        this.moonLight.shadow.camera.top = 50;
-        this.moonLight.shadow.camera.bottom = -50;
-        this.moonLight.shadow.mapSize.width = 2048;
-        this.moonLight.shadow.mapSize.height = 2048;
-        this.moonLight.shadow.bias = -0.0001;
-        this.scene.add(this.moonLight);
+        // === СОЛНЦЕ - яркое! ===
+        this.sunLight = new THREE.DirectionalLight(0xffffff, 1.5);
+        this.sunLight.position.set(50, 80, 30);
+        this.sunLight.castShadow = true;
+        this.sunLight.shadow.camera.left = -30;
+        this.sunLight.shadow.camera.right = 30;
+        this.sunLight.shadow.camera.top = 30;
+        this.sunLight.shadow.camera.bottom = -30;
+        this.sunLight.shadow.mapSize.width = 2048;
+        this.sunLight.shadow.mapSize.height = 2048;
+        this.sunLight.shadow.bias = -0.0001;
+        this.scene.add(this.sunLight);
         
-        // Мягкий ночной ambient
-        this.scene.add(new THREE.AmbientLight(0x1a1a2e, 0.3));
+        // Ambient свет
+        this.scene.add(new THREE.AmbientLight(0xffffff, 0.5));
         
-        // Hemisphere: тёмно-синее небо, тёмная земля
-        this.scene.add(new THREE.HemisphereLight(0x1a1a3a, 0x0a0a0a, 0.2));
+        // Hemisphere: голубое небо, зелёная земля
+        this.scene.add(new THREE.HemisphereLight(0x87CEEB, 0x3d5c3d, 0.6));
         
-        // Свет от костра (тёплый, оранжевый)
-        this.fireLight = new THREE.PointLight(0xff6600, 2, 15);
+        // Свет от костра (слабый днём)
+        this.fireLight = new THREE.PointLight(0xff6600, 1, 8);
         this.fireLight.position.set(0, 0.5, 0);
-        this.fireLight.castShadow = true;
         this.scene.add(this.fireLight);
         
-        // Второй свет костра для мерцания
-        this.fireLight2 = new THREE.PointLight(0xff4400, 1, 10);
+        this.fireLight2 = new THREE.PointLight(0xff4400, 0.5, 5);
         this.fireLight2.position.set(0, 0.3, 0);
         this.scene.add(this.fireLight2);
-        
-        // Создаём небо со звёздами
-        this.createStarrySky();
-        
-        // Создаём светлячки
-        this.createFireflies();
-        
-        // Луна
-        this.createMoon();
-    }
-    
-    createStarrySky() {
-        const starCount = 2000;
-        const starGeometry = new THREE.BufferGeometry();
-        const positions = new Float32Array(starCount * 3);
-        const sizes = new Float32Array(starCount);
-        
-        for (let i = 0; i < starCount; i++) {
-            const theta = Math.random() * Math.PI * 2;
-            const phi = Math.random() * Math.PI * 0.5; // Только верхняя полусфера
-            const r = 200;
-            
-            positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-            positions[i * 3 + 1] = r * Math.cos(phi) + 20;
-            positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-            sizes[i] = Math.random() * 2 + 0.5;
-        }
-        
-        starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        starGeometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
-        
-        const starMaterial = new THREE.PointsMaterial({
-            color: 0xffffff,
-            size: 0.5,
-            transparent: true,
-            opacity: 0.8,
-            sizeAttenuation: true
-        });
-        
-        this.stars = new THREE.Points(starGeometry, starMaterial);
-        this.scene.add(this.stars);
-    }
-    
-    createMoon() {
-        const moonGeometry = new THREE.SphereGeometry(8, 32, 32);
-        const moonMaterial = new THREE.MeshBasicMaterial({
-            color: 0xffffee,
-            transparent: true,
-            opacity: 0.9
-        });
-        this.moon = new THREE.Mesh(moonGeometry, moonMaterial);
-        this.moon.position.set(-80, 60, -100);
-        this.scene.add(this.moon);
-        
-        // Свечение вокруг луны
-        const glowGeometry = new THREE.SphereGeometry(12, 32, 32);
-        const glowMaterial = new THREE.MeshBasicMaterial({
-            color: 0x4a6fa5,
-            transparent: true,
-            opacity: 0.1,
-            side: THREE.BackSide
-        });
-        const moonGlow = new THREE.Mesh(glowGeometry, glowMaterial);
-        moonGlow.position.copy(this.moon.position);
-        this.scene.add(moonGlow);
-    }
-    
-    createFireflies() {
-        this.fireflies = [];
-        const fireflyCount = 50;
-        
-        for (let i = 0; i < fireflyCount; i++) {
-            const geometry = new THREE.SphereGeometry(0.03, 8, 8);
-            const material = new THREE.MeshBasicMaterial({
-                color: 0xffff88,
-                transparent: true,
-                opacity: 0
-            });
-            
-            const firefly = new THREE.Mesh(geometry, material);
-            firefly.position.set(
-                (Math.random() - 0.5) * 40,
-                Math.random() * 3 + 0.5,
-                (Math.random() - 0.5) * 40
-            );
-            
-            // Добавляем свет к каждому светлячку
-            const light = new THREE.PointLight(0xffff88, 0, 2);
-            firefly.add(light);
-            
-            this.fireflies.push({
-                mesh: firefly,
-                light: light,
-                phase: Math.random() * Math.PI * 2,
-                speed: 0.5 + Math.random() * 1,
-                baseY: firefly.position.y,
-                glowPhase: Math.random() * Math.PI * 2
-            });
-            
-            this.scene.add(firefly);
-        }
     }
     
     createWorld() {
-        // === ПЛОТНЫЙ НОЧНОЙ ЛЕС ===
+        // === ПРОСТАЯ ДНЕВНАЯ ПОЛЯНА ===
         
-        // Большая лесная поляна
-        const groundGeometry = new THREE.CircleGeometry(60, 64);
+        // Зелёная трава
+        const groundGeometry = new THREE.CircleGeometry(40, 64);
         const groundMaterial = new THREE.MeshStandardMaterial({
-            color: 0x1a2f1a,
+            color: 0x4a9a4a,
             roughness: 0.9
         });
         const ground = new THREE.Mesh(groundGeometry, groundMaterial);
@@ -409,59 +304,15 @@ class BadrikGame {
         ground.receiveShadow = true;
         this.scene.add(ground);
         
-        // Генерируем МНОГО деревьев кольцами
+        // Деревья по краям (немного)
         this.loader.load('models/pine.glb', (gltf) => {
-            const treePositions = [];
-            
-            // Внутреннее кольцо (редкие деревья у поляны)
-            for (let i = 0; i < 16; i++) {
-                const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
-                const r = 12 + Math.random() * 3;
-                treePositions.push({
-                    x: Math.cos(angle) * r,
-                    z: Math.sin(angle) * r,
-                    scale: 1.5 + Math.random() * 0.5
-                });
-            }
-            
-            // Среднее кольцо (плотнее)
-            for (let i = 0; i < 28; i++) {
-                const angle = (i / 28) * Math.PI * 2 + Math.random() * 0.2;
-                const r = 18 + Math.random() * 4;
-                treePositions.push({
-                    x: Math.cos(angle) * r,
-                    z: Math.sin(angle) * r,
-                    scale: 2 + Math.random() * 1
-                });
-            }
-            
-            // Внешнее кольцо (очень плотно, закрывает горизонт)
-            for (let i = 0; i < 50; i++) {
-                const angle = (i / 50) * Math.PI * 2 + Math.random() * 0.15;
-                const r = 28 + Math.random() * 8;
-                treePositions.push({
-                    x: Math.cos(angle) * r,
-                    z: Math.sin(angle) * r,
-                    scale: 2.5 + Math.random() * 1.5
-                });
-            }
-            
-            // Дальний ряд (силуэты)
-            for (let i = 0; i < 70; i++) {
-                const angle = (i / 70) * Math.PI * 2 + Math.random() * 0.1;
-                const r = 40 + Math.random() * 15;
-                treePositions.push({
-                    x: Math.cos(angle) * r,
-                    z: Math.sin(angle) * r,
-                    scale: 3 + Math.random() * 2
-                });
-            }
-            
-            // Создаём деревья
-            treePositions.forEach(pos => {
+            for (let i = 0; i < 30; i++) {
+                const angle = (i / 30) * Math.PI * 2;
+                const r = 20 + Math.random() * 15;
                 const pine = gltf.scene.clone();
-                pine.position.set(pos.x, 0, pos.z);
-                pine.scale.set(pos.scale, pos.scale, pos.scale);
+                pine.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r);
+                const s = 1.5 + Math.random() * 1.5;
+                pine.scale.set(s, s, s);
                 pine.rotation.y = Math.random() * Math.PI * 2;
                 pine.traverse(child => {
                     if (child.isMesh) {
@@ -470,9 +321,8 @@ class BadrikGame {
                     }
                 });
                 this.scene.add(pine);
-            });
-            
-            console.log(`🌲 Загружено ${treePositions.length} деревьев!`);
+            }
+            console.log('🌲 Деревья загружены!');
         });
         
         // Костёр в центре поляны
@@ -994,8 +844,8 @@ class BadrikGame {
     updateAtmosphere(time, delta) {
         // Мерцание костра
         if (this.fireLight) {
-            this.fireLight.intensity = 2 + Math.sin(time * 8) * 0.5 + Math.sin(time * 12) * 0.3;
-            this.fireLight2.intensity = 1 + Math.sin(time * 10 + 1) * 0.4;
+            this.fireLight.intensity = 1 + Math.sin(time * 8) * 0.3;
+            this.fireLight2.intensity = 0.5 + Math.sin(time * 10) * 0.2;
         }
         
         // Частицы огня
@@ -1010,28 +860,6 @@ class BadrikGame {
                 const scale = 0.05 + (1 - (p.life % 1)) * 0.1;
                 p.mesh.scale.set(scale, scale, scale);
             });
-        }
-        
-        // Светлячки
-        if (this.fireflies) {
-            this.fireflies.forEach(f => {
-                f.glowPhase += delta * f.speed;
-                
-                // Мерцание
-                const glow = Math.sin(f.glowPhase) * 0.5 + 0.5;
-                f.mesh.material.opacity = glow * 0.8;
-                f.light.intensity = glow * 0.3;
-                
-                // Плавное движение
-                f.mesh.position.x += Math.sin(time * f.speed + f.phase) * 0.01;
-                f.mesh.position.z += Math.cos(time * f.speed * 0.7 + f.phase) * 0.01;
-                f.mesh.position.y = f.baseY + Math.sin(time * 0.5 + f.phase) * 0.3;
-            });
-        }
-        
-        // Мягкое мерцание звёзд
-        if (this.stars) {
-            this.stars.material.opacity = 0.6 + Math.sin(time * 0.5) * 0.2;
         }
     }
     
