@@ -31,11 +31,24 @@
     <!-- ИГРА -->
     <div id="gameContainer" class="game-container" style="display: none;">
         <canvas id="gameCanvas"></canvas>
+        
+        <!-- UI игры -->
+        <div class="game-ui" id="gameUI">
+            <div class="height-display" id="heightDisplay" style="display: none;">
+                <span id="currentHeight">0</span>м
+                <small>макс: <span id="maxHeight">0</span>м</small>
+            </div>
+            
+            <div class="jump-power" id="jumpPower" style="display: none;">
+                <div class="jump-power-bar" id="jumpPowerBar"></div>
+            </div>
+        </div>
+        
         <div class="controls-info">
-            <p><strong>🐕 Управление:</strong></p>
-            <p>WASD - движение | Shift - ходьба</p>
-            <p>Пробел - прыжок | Мышь - камера</p>
-            <p>1 - сесть | 2 - лечь | 3 - почесаться</p>
+            <p><strong>🏠 Хаб</strong></p>
+            <p>WASD - движение</p>
+            <p>1 - сесть | 2 - лечь | 3 - чесаться</p>
+            <p>E - войти в портал</p>
         </div>
     </div>
 

@@ -20,6 +20,18 @@ class BadrikGame {
         this.currentAction = null;
         this.currentAnimName = '';
         
+        // Компаньон - летучая мышь
+        this.bat = null;
+        this.batMixer = null;
+        this.batAngle = 0;
+        
+        // Сундук
+        this.chest = null;
+        this.chestMixer = null;
+        this.chestAnimations = {};
+        this.chestOpen = false;
+        this.nearChest = false;
+        
         // Меню
         this.menuScene = null;
         this.menuCamera = null;
@@ -49,7 +61,7 @@ class BadrikGame {
         this.velocityY = 0;
         this.gravity = -15;
         this.jumpForce = 5;
-        this.groundY = 0;
+        this.groundY = 0.15; // Чуть выше чтобы стоять на траве
         
         // Мобильное управление
         this.isMobile = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
@@ -263,27 +275,155 @@ class BadrikGame {
     }
     
     createWorld() {
-        const groundGeo = new THREE.PlaneGeometry(100, 100);
-        const groundMat = new THREE.MeshStandardMaterial({ color: 0x4a7c32, roughness: 0.9 });
-        const ground = new THREE.Mesh(groundGeo, groundMat);
-        ground.rotation.x = -Math.PI / 2;
-        ground.receiveShadow = true;
-        this.scene.add(ground);
+        // Загружаем красивый хаб из отдельных моделей
         
-        const grid = new THREE.GridHelper(100, 50, 0x666666, 0x444444);
-        grid.position.y = 0.01;
-        this.scene.add(grid);
+        // Земля - поляна
+        this.loader.load('models/ground.glb', (gltf) => {
+            const ground = gltf.scene;
+            ground.receiveShadow = true;
+            this.scene.add(ground);
+        });
+        
+        // Ёлки по кругу
+        const pinePositions = [
+            {x: 15, z: 0}, {x: -15, z: 0}, {x: 0, z: 15}, {x: 0, z: -15},
+            {x: 12, z: 12}, {x: -12, z: 12}, {x: 12, z: -12}, {x: -12, z: -12},
+            {x: 18, z: 8}, {x: -18, z: 8}, {x: 18, z: -8}, {x: -18, z: -8}
+        ];
+        
+        this.loader.load('models/pine.glb', (gltf) => {
+            pinePositions.forEach((pos, i) => {
+                const pine = gltf.scene.clone();
+                pine.position.set(pos.x, 0, pos.z);
+                pine.scale.set(0.8 + Math.random() * 0.4, 0.8 + Math.random() * 0.4, 0.8 + Math.random() * 0.4);
+                pine.rotation.y = Math.random() * Math.PI * 2;
+                pine.castShadow = true;
+                this.scene.add(pine);
+            });
+        });
+        
+        // Костёр в центре
+        this.loader.load('models/campfire.glb', (gltf) => {
+            const fire = gltf.scene;
+            fire.position.set(0, 0, 0);
+            fire.scale.set(1.5, 1.5, 1.5);
+            fire.castShadow = true;
+            this.scene.add(fire);
+        });
+        
+        // Грибы
+        const mushroomPositions = [
+            {x: 5, z: 8}, {x: -6, z: 7}, {x: 8, z: -5}, {x: -7, z: -8}
+        ];
+        this.loader.load('models/mushrooms.glb', (gltf) => {
+            mushroomPositions.forEach(pos => {
+                const mush = gltf.scene.clone();
+                mush.position.set(pos.x, 0, pos.z);
+                mush.scale.set(0.6, 0.6, 0.6);
+                mush.rotation.y = Math.random() * Math.PI * 2;
+                this.scene.add(mush);
+            });
+        });
+        
+        // Указатель
+        this.loader.load('models/signpost.glb', (gltf) => {
+            const sign = gltf.scene;
+            sign.position.set(-5, 0, -3);
+            sign.scale.set(1, 1, 1);
+            sign.rotation.y = Math.PI / 4;
+            this.scene.add(sign);
+        });
+        
+        // Камни
+        const rockPositions = [
+            {x: 10, z: 5}, {x: -8, z: -6}, {x: 6, z: -10}
+        ];
+        this.loader.load('models/rocks.glb', (gltf) => {
+            rockPositions.forEach(pos => {
+                const rock = gltf.scene.clone();
+                rock.position.set(pos.x, 0, pos.z);
+                rock.scale.set(0.5 + Math.random() * 0.3, 0.5 + Math.random() * 0.3, 0.5 + Math.random() * 0.3);
+                rock.rotation.y = Math.random() * Math.PI * 2;
+                this.scene.add(rock);
+            });
+        });
+        
+        // Пеньки
+        this.loader.load('models/stump.glb', (gltf) => {
+            const stump = gltf.scene;
+            stump.position.set(8, 0, 3);
+            stump.scale.set(0.8, 0.8, 0.8);
+            this.scene.add(stump);
+        });
+        
+        // СУНДУК (интерактивный!)
+        this.loader.load('models/chest.glb', (gltf) => {
+            this.chest = gltf.scene;
+            this.chest.position.set(5, 0, -5);
+            this.chest.scale.set(1, 1, 1);
+            this.chest.rotation.y = -Math.PI / 4;
+            this.scene.add(this.chest);
+            
+            // Миксер для анимации сундука
+            if (gltf.animations && gltf.animations.length > 0) {
+                this.chestMixer = new THREE.AnimationMixer(this.chest);
+                this.chestAnimations = {};
+                gltf.animations.forEach(clip => {
+                    this.chestAnimations[clip.name] = this.chestMixer.clipAction(clip);
+                });
+                this.chestOpen = false;
+                console.log('📦 Сундук с анимациями:', Object.keys(this.chestAnimations));
+            }
+        });
+        
+        console.log('🏠 Хаб загружается...');
     }
     
     loadDog() {
         this.loader.load('bulldog.glb', (gltf) => {
             this.dog = gltf.scene;
             this.dog.scale.set(1, 1, 1);
-            this.dog.position.set(0, 0, 0);
+            this.dog.position.set(0, 0.15, 0); // Стоит на траве
             
             this.applyTextureToModel(this.dog, this.selectedSkin);
             this.scene.add(this.dog);
             this.setupAnimations(gltf);
+            
+            // Загружаем компаньона после собаки
+            this.loadBat();
+        });
+    }
+    
+    loadBat() {
+        // Загружаем текстуру мыши
+        const batTexture = new THREE.TextureLoader().load('textures/monster_bat_001A.png');
+        batTexture.flipY = false;
+        
+        this.loader.load('bat.glb', (gltf) => {
+            this.bat = gltf.scene;
+            this.bat.scale.set(0.3, 0.3, 0.3);
+            
+            // Применяем текстуру
+            this.bat.traverse((child) => {
+                if (child.isMesh) {
+                    child.material = new THREE.MeshStandardMaterial({
+                        map: batTexture,
+                        side: THREE.DoubleSide
+                    });
+                }
+            });
+            
+            this.scene.add(this.bat);
+            
+            // Анимация полёта
+            if (gltf.animations && gltf.animations.length > 0) {
+                this.batMixer = new THREE.AnimationMixer(this.bat);
+                const flyClip = gltf.animations.find(c => c.name.includes('idle_bat'));
+                if (flyClip) {
+                    this.batMixer.clipAction(flyClip).play();
+                    console.log('🦇 Мышь с текстурой!');
+                }
+            }
         });
     }
 
@@ -321,7 +461,8 @@ class BadrikGame {
             if (e.key === '1') this.toggleSit();
             if (e.key === '2') this.toggleLay();
             if (e.key === '3') this.doScratch();
-            if (e.key === ' ') this.jump(); // Пробел = прыжок
+            if (e.key === ' ') this.jump();
+            if (e.key.toLowerCase() === 'e') this.openChest(); // E = открыть сундук
         });
         
         window.addEventListener('keyup', (e) => {
@@ -636,9 +777,93 @@ class BadrikGame {
         const delta = this.clock.getDelta();
         
         if (this.mixer) this.mixer.update(delta);
+        if (this.batMixer) this.batMixer.update(delta);
+        if (this.chestMixer) this.chestMixer.update(delta);
+        
         this.updateMovement(delta);
+        this.updateBat(delta);
+        this.updateChestInteraction();
         this.updateCamera();
         this.renderer.render(this.scene, this.camera);
+    }
+    
+    updateChestInteraction() {
+        if (!this.dog || !this.chest) return;
+        
+        const dist = this.dog.position.distanceTo(this.chest.position);
+        const wasNear = this.nearChest;
+        this.nearChest = dist < 2;
+        
+        // Показываем подсказку
+        let hint = document.getElementById('chest-hint');
+        if (!hint) {
+            hint = document.createElement('div');
+            hint.id = 'chest-hint';
+            hint.innerHTML = 'Нажми <b>E</b> чтобы открыть';
+            hint.style.cssText = 'position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.7);color:#fff;padding:10px 20px;border-radius:10px;font-size:16px;display:none;z-index:100;';
+            document.body.appendChild(hint);
+        }
+        
+        if (this.nearChest && !this.chestOpen) {
+            hint.style.display = 'block';
+        } else {
+            hint.style.display = 'none';
+        }
+    }
+    
+    openChest() {
+        if (!this.nearChest || this.chestOpen || !this.chestAnimations) return;
+        
+        // Ищем анимацию открытия
+        const openAnim = Object.keys(this.chestAnimations).find(k => k.includes('open') && !k.includes('idle'));
+        if (openAnim) {
+            const action = this.chestAnimations[openAnim];
+            action.reset();
+            action.setLoop(THREE.LoopOnce);
+            action.clampWhenFinished = true;
+            action.play();
+            this.chestOpen = true;
+            
+            // Звук открытия
+            const sound = new Audio('Destruction/WoodenChairBarre21.mp3');
+            sound.volume = 0.5;
+            sound.play();
+            
+            console.log('📦 Сундук открыт!');
+        }
+    }
+    
+    updateBat(delta) {
+        if (!this.bat || !this.dog) return;
+        
+        // Мышка летит сзади-сбоку от собаки
+        const offsetX = -0.6; // Сбоку
+        const offsetZ = -0.8; // Сзади
+        const height = 0.7; // Высота
+        
+        // Учитываем поворот собаки
+        const angle = this.dog.rotation.y;
+        const worldOffsetX = Math.cos(angle) * offsetX - Math.sin(angle) * offsetZ;
+        const worldOffsetZ = Math.sin(angle) * offsetX + Math.cos(angle) * offsetZ;
+        
+        // Покачивание
+        this.batAngle += delta * 3;
+        const bob = Math.sin(this.batAngle) * 0.1;
+        const sway = Math.sin(this.batAngle * 0.7) * 0.05;
+        
+        // Целевая позиция
+        const targetX = this.dog.position.x + worldOffsetX + sway;
+        const targetY = this.dog.position.y + height + bob;
+        const targetZ = this.dog.position.z + worldOffsetZ;
+        
+        // Плавное следование
+        this.bat.position.x += (targetX - this.bat.position.x) * 0.08;
+        this.bat.position.y += (targetY - this.bat.position.y) * 0.12;
+        this.bat.position.z += (targetZ - this.bat.position.z) * 0.08;
+        
+        // Мышка смотрит в ту же сторону что и собака (чуть развёрнута)
+        const targetRotY = this.dog.rotation.y + 0.3;
+        this.bat.rotation.y += (targetRotY - this.bat.rotation.y) * 0.1;
     }
 }
 
