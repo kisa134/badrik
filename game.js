@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 class BadrikGame {
-    // === КОНСТАНТЫ КАРТЫ (Cozy Valley) ===
-    CAMP_X = -25;      // Поляна X (юго-запад, низина)
-    CAMP_Z = 25;       // Поляна Z (в Blender это Y)
-    CAMP_RADIUS = 12;  // Радиус поляны
-    SPAWN_X = 35;      // Spawn X (северо-восток, высокий утёс)
-    SPAWN_Z = -35;     // Spawn Z
-    MAP_SIZE = 100;    // Размер карты
-    MAP_EDGE = 45;     // Где начинаются горы
+    // === КОНСТАНТЫ КАРТЫ "Долина Светлячков" ===
+    CAMP_X = -5;       // Поляна X (центр-лево)
+    CAMP_Z = -5;       // Поляна Z (Blender Y=5 → Three.js Z=-5)
+    CAMP_RADIUS = 14;  // Радиус поляны
+    SPAWN_X = 30;      // Spawn X (правый нижний)
+    SPAWN_Z = 30;      // Spawn Z (Blender Y=-30 → Three.js Z=30)
+    CAVE_X = -30;      // Пещера X
+    CAVE_Z = -30;      // Пещера Z
+    MAP_SIZE = 80;     // Размер карты
+    MAP_EDGE = 36;     // Где начинаются горы
     
     constructor() {
         this.selectedSkin = 'white';
@@ -341,41 +343,96 @@ class BadrikGame {
         return false;
     }
     
-    // === ФУНКЦИЯ ВЫСОТЫ TERRAIN (формула для Cozy Valley) ===
+    // === ФУНКЦИЯ ВЫСОТЫ TERRAIN "Долина Светлячков" ===
     getTerrainHeight(x, z) {
         const distFromCenter = Math.sqrt(x * x + z * z);
         const distFromCamp = Math.sqrt((x - this.CAMP_X) ** 2 + (z - this.CAMP_Z) ** 2);
         const distFromSpawn = Math.sqrt((x - this.SPAWN_X) ** 2 + (z - this.SPAWN_Z) ** 2);
+        const distFromCave = Math.sqrt((x - this.CAVE_X) ** 2 + (z - this.CAVE_Z) ** 2);
+        
+        // Точки пути серпантина (Blender Y → Three.js -Z)
+        const pathPoints = [
+            {x: 30, z: 30}, {x: 25, z: 22}, {x: 15, z: 18},
+            {x: 5, z: 12}, {x: -8, z: 5}, {x: -12, z: -5},
+            {x: -5, z: -5},  // ПОЛЯНА
+            {x: -12, z: -12}, {x: -20, z: -20}, {x: -28, z: -28}, {x: -30, z: -30}
+        ];
+        
+        // Расстояние до тропы
+        let minDistToPath = Infinity;
+        let pathProgress = 0;
+        let totalLen = 0;
+        
+        for (let i = 0; i < pathPoints.length - 1; i++) {
+            const p1 = pathPoints[i];
+            const p2 = pathPoints[i + 1];
+            const dx = p2.x - p1.x;
+            const dz = p2.z - p1.z;
+            const len = Math.sqrt(dx * dx + dz * dz);
+            if (len < 0.01) continue;
+            
+            const tx = (x - p1.x) * dx / len + (z - p1.z) * dz / len;
+            const projLen = Math.max(0, Math.min(len, tx));
+            const closestX = p1.x + dx * projLen / len;
+            const closestZ = p1.z + dz * projLen / len;
+            const dist = Math.sqrt((x - closestX) ** 2 + (z - closestZ) ** 2);
+            
+            if (dist < minDistToPath) {
+                minDistToPath = dist;
+                pathProgress = (totalLen + projLen);
+            }
+            totalLen += len;
+        }
+        pathProgress = totalLen > 0 ? pathProgress / totalLen : 0;
+        
+        const SPAWN_HEIGHT = 20;
+        const CAMP_HEIGHT = 0;
+        const CAVE_HEIGHT = 5;
+        const PATH_WIDTH = 5;
         
         let height = 0;
         
-        // === 1. ВЫСОКИЙ УТЁС SPAWN (25м) ===
-        if (distFromSpawn < 8) {
-            height = 25;
+        // === 1. ПЛОСКИЕ ПЛОЩАДКИ ===
+        if (distFromSpawn < 6) {
+            return SPAWN_HEIGHT;
         }
-        else if (distFromSpawn < 20) {
-            const t = (distFromSpawn - 8) / 12;
-            height = 25 * (1 - t * t);
+        if (distFromCamp < this.CAMP_RADIUS) {
+            return CAMP_HEIGHT;
         }
-        // === 2. УЮТНАЯ НИЗИНА (Camp) ===
-        else if (distFromCamp < 15) {
-            height = 0;
-        }
-        else if (distFromCamp < 25) {
-            const t = (distFromCamp - 15) / 10;
-            height = t * 3;
-        }
-        // === 3. ДОЛИНА ===
-        else if (distFromCenter < this.MAP_EDGE) {
-            height = 2 + Math.sin(x * 0.05) * Math.cos(z * 0.04) * 2;
-        }
-        // === 4. ГОРЫ ===
-        else {
-            const t = (distFromCenter - this.MAP_EDGE) / 15;
-            height = 10 + t * 25 + Math.sin(x * 0.08) * 5;
+        if (distFromCave < 6) {
+            return CAVE_HEIGHT;
         }
         
-        return height;
+        // === 2. ТРОПА (пологий пандус) ===
+        if (minDistToPath < PATH_WIDTH) {
+            if (pathProgress < 0.55) {
+                const t = pathProgress / 0.55;
+                height = SPAWN_HEIGHT * (1 - t) + CAMP_HEIGHT * t;
+            } else {
+                const t = (pathProgress - 0.55) / 0.45;
+                height = CAMP_HEIGHT * (1 - t) + CAVE_HEIGHT * t;
+            }
+            return height;
+        }
+        
+        // === 3. ПЕРЕХОДНЫЕ ЗОНЫ ===
+        if (distFromSpawn < 14) {
+            const t = (distFromSpawn - 6) / 8;
+            return SPAWN_HEIGHT * (1 - t * t) + Math.sin(x * 0.1) * 2;
+        }
+        if (distFromCamp < this.CAMP_RADIUS + 10) {
+            const t = (distFromCamp - this.CAMP_RADIUS) / 10;
+            return t * 4 + Math.sin(x * 0.1) * 1.5;
+        }
+        
+        // === 4. ЛЕС (холмы) ===
+        if (distFromCenter < this.MAP_EDGE) {
+            return 3 + Math.sin(x * 0.08) * 2 + Math.cos(z * 0.08) * 2;
+        }
+        
+        // === 5. ГОРЫ (стены) ===
+        const t = (distFromCenter - this.MAP_EDGE) / 10;
+        return 15 + t * 20 + Math.sin(x * 0.1) * 5;
     }
     
     createWorld() {
@@ -407,10 +464,20 @@ class BadrikGame {
     }
     
     createCampZone() {
-        const cx = this.CAMP_X; // -60
-        const cz = this.CAMP_Z; // 60
+        const cx = this.CAMP_X;
+        const cz = this.CAMP_Z;
         
-        // Костёр в центре поляны
+        // === ДОМИК ===
+        this.loader.load('models/cabin.glb', (gltf) => {
+            const cabin = gltf.scene;
+            cabin.position.set(cx - 8, 0, cz + 5);
+            cabin.scale.set(2, 2, 2);
+            cabin.rotation.y = Math.PI / 6;
+            this.scene.add(cabin);
+            this.colliders.push({ x: cx - 8, z: cz + 5, radius: 3 });
+        });
+        
+        // === КОСТЁР в центре ===
         this.loader.load('models/campfire.glb', (gltf) => {
             const fire = gltf.scene;
             fire.position.set(cx, 0, cz);
@@ -419,102 +486,88 @@ class BadrikGame {
             this.createFireParticles(cx, cz);
         });
         
-        // Пеньки вокруг костра
-        const stumpPositions = [
-            {x: 4, z: 3}, {x: -3, z: 4}, {x: 3, z: -4}, {x: -4, z: -3},
-            {x: 5, z: 0}, {x: 0, z: 5}
-        ];
+        // === ПЕНЬКИ вокруг костра (сиденья) ===
         this.loader.load('models/stump.glb', (gltf) => {
-            stumpPositions.forEach(pos => {
-                const stump = gltf.scene.clone();
-                const x = cx + pos.x;
-                const z = cz + pos.z;
-                stump.position.set(x, this.getTerrainHeight(x, z), z);
-                stump.scale.set(0.5, 0.5, 0.5);
-                stump.rotation.y = Math.random() * Math.PI * 2;
-                this.scene.add(stump);
+            const seats = [{x:3, z:2}, {x:-2, z:3}, {x:2, z:-3}, {x:-3, z:-2}];
+            seats.forEach(pos => {
+                const s = gltf.scene.clone();
+                s.position.set(cx + pos.x, 0, cz + pos.z);
+                s.scale.set(0.6, 0.6, 0.6);
+                this.scene.add(s);
             });
         });
         
-        // Грибы вокруг
-        const mushroomPositions = [
-            {x: 8, z: 5}, {x: -6, z: 7}, {x: 9, z: -4}, {x: -7, z: -5},
-            {x: 10, z: 2}, {x: -9, z: 3}, {x: 6, z: 8}, {x: -5, z: -8}
-        ];
-        this.loader.load('models/mushrooms.glb', (gltf) => {
-            mushroomPositions.forEach(pos => {
-                const mush = gltf.scene.clone();
-                const x = cx + pos.x;
-                const z = cz + pos.z;
-                mush.position.set(x, this.getTerrainHeight(x, z), z);
-                mush.scale.set(0.3 + Math.random() * 0.2, 0.3 + Math.random() * 0.2, 0.3 + Math.random() * 0.2);
-                mush.rotation.y = Math.random() * Math.PI * 2;
-                this.scene.add(mush);
-            });
+        // === ТОПОР В ПНЕ ===
+        this.loader.load('models/axe_in_stump.glb', (gltf) => {
+            const axe = gltf.scene;
+            axe.position.set(cx + 6, 0, cz - 4);
+            axe.scale.set(1.5, 1.5, 1.5);
+            this.scene.add(axe);
         });
         
-        // Камни декоративные
-        const rockPositions = [
-            {x: 10, z: 8}, {x: -8, z: 10}, {x: 11, z: -6}, {x: -9, z: -8},
-            {x: 12, z: 0}, {x: -11, z: 1}
-        ];
-        this.loader.load('models/rocks.glb', (gltf) => {
-            rockPositions.forEach(pos => {
-                const rock = gltf.scene.clone();
-                const x = cx + pos.x;
-                const z = cz + pos.z;
-                rock.position.set(x, this.getTerrainHeight(x, z), z);
-                const s = 0.3 + Math.random() * 0.3;
-                rock.scale.set(s, s, s);
-                rock.rotation.y = Math.random() * Math.PI * 2;
-                this.scene.add(rock);
-            });
+        // === ТЕЛЕГА С БРЁВНАМИ ===
+        this.loader.load('models/cart.glb', (gltf) => {
+            const cart = gltf.scene;
+            cart.position.set(cx + 10, 0, cz + 3);
+            cart.scale.set(2, 2, 2);
+            cart.rotation.y = -Math.PI / 5;
+            this.scene.add(cart);
+            this.colliders.push({ x: cx + 10, z: cz + 3, radius: 2 });
         });
         
-        // Сундук с сокровищами!
+        // === БОЧКИ ===
+        this.loader.load('models/barrel.glb', (gltf) => {
+            const b1 = gltf.scene.clone();
+            b1.position.set(cx - 5, 0, cz - 6);
+            b1.scale.set(1.2, 1.2, 1.2);
+            this.scene.add(b1);
+            
+            const b2 = gltf.scene.clone();
+            b2.position.set(cx - 6, 0, cz - 5);
+            b2.scale.set(1, 1, 1);
+            this.scene.add(b2);
+        });
+        
+        // === ДОСКИ ===
+        this.loader.load('models/planks.glb', (gltf) => {
+            const p = gltf.scene;
+            p.position.set(cx + 7, 0, cz - 7);
+            p.scale.set(1.5, 1.5, 1.5);
+            this.scene.add(p);
+        });
+        
+        // === СУНДУК ===
         this.loader.load('models/chest.glb', (gltf) => {
             const chest = gltf.scene;
-            const x = cx + 6;
-            const z = cz - 5;
-            chest.position.set(x, this.getTerrainHeight(x, z), z);
+            chest.position.set(cx - 4, 0, cz + 8);
             chest.scale.set(0.8, 0.8, 0.8);
-            chest.rotation.y = Math.PI / 4;
             this.scene.add(chest);
         });
         
-        // Указатель
-        this.loader.load('models/signpost.glb', (gltf) => {
-            const sign = gltf.scene;
-            const x = cx + 12;
-            const z = cz - 2;
-            sign.position.set(x, this.getTerrainHeight(x, z), z);
-            sign.scale.set(0.6, 0.6, 0.6);
-            sign.rotation.y = -Math.PI / 4; // Указывает в лес
-            this.scene.add(sign);
-        });
-        
-        // Деревья ВОКРУГ поляны (создают уют) - БОЛЬШИЕ
-        this.loader.load('models/pine.glb', (gltf) => {
-            for (let i = 0; i < 35; i++) {
-                const angle = (i / 35) * Math.PI * 2;
-                const r = this.CAMP_RADIUS + 3 + Math.random() * 10;
+        // === КУСТЫ вокруг поляны ===
+        this.loader.load('models/bush_succulent.glb', (gltf) => {
+            for (let i = 0; i < 20; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const r = this.CAMP_RADIUS + 2 + Math.random() * 5;
                 const x = cx + Math.cos(angle) * r;
                 const z = cz + Math.sin(angle) * r;
-                const y = this.getTerrainHeight(x, z);
-                
-                const pine = gltf.scene.clone();
-                pine.position.set(x, y, z);
-                const s = 3 + Math.random() * 3; // Большие деревья!
-                pine.scale.set(s, s, s);
-                pine.rotation.y = Math.random() * Math.PI * 2;
-                pine.traverse(c => {
-                    if (c.isMesh) {
-                        c.castShadow = true;
-                        c.receiveShadow = true;
-                    }
-                });
-                this.scene.add(pine);
-                this.colliders.push({ x, z, radius: 0.6 * s });
+                const bush = gltf.scene.clone();
+                bush.position.set(x, 0, z);
+                const s = 0.8 + Math.random() * 0.5;
+                bush.scale.set(s, s, s);
+                this.scene.add(bush);
+            }
+        });
+        
+        // === ГРИБЫ ===
+        this.loader.load('models/mushrooms.glb', (gltf) => {
+            for (let i = 0; i < 10; i++) {
+                const m = gltf.scene.clone();
+                const x = cx + (Math.random() - 0.5) * 25;
+                const z = cz + (Math.random() - 0.5) * 25;
+                m.position.set(x, 0, z);
+                m.scale.set(0.3, 0.3, 0.3);
+                this.scene.add(m);
             }
         });
         
@@ -522,54 +575,82 @@ class BadrikGame {
     }
     
     createForestZone() {
-        // === ГУСТОЙ ЛЕС - 400 БОЛЬШИХ ДЕРЕВЬЕВ ===
+        // Точки пути (для проверки "не на тропе")
+        const pathPoints = [
+            {x: 30, z: 30}, {x: 25, z: 22}, {x: 15, z: 18},
+            {x: 5, z: 12}, {x: -8, z: 5}, {x: -12, z: -5},
+            {x: -5, z: -5}, {x: -12, z: -12}, {x: -20, z: -20}, 
+            {x: -28, z: -28}, {x: -30, z: -30}
+        ];
+        
+        const distToPath = (x, z) => {
+            let min = Infinity;
+            for (let i = 0; i < pathPoints.length - 1; i++) {
+                const p1 = pathPoints[i], p2 = pathPoints[i+1];
+                const dx = p2.x - p1.x, dz = p2.z - p1.z;
+                const len = Math.sqrt(dx*dx + dz*dz);
+                if (len < 0.1) continue;
+                const t = Math.max(0, Math.min(1, ((x-p1.x)*dx + (z-p1.z)*dz) / (len*len)));
+                const cx = p1.x + t * dx, cz = p1.z + t * dz;
+                min = Math.min(min, Math.sqrt((x-cx)**2 + (z-cz)**2));
+            }
+            return min;
+        };
+        
+        // === ДЕРЕВЬЯ ВОКРУГ ПОЛЯНЫ (густое кольцо) ===
         this.loader.load('models/pine.glb', (gltf) => {
-            let treeCount = 0;
-            for (let i = 0; i < 400; i++) {
-                const x = (Math.random() - 0.5) * 170;
-                const z = (Math.random() - 0.5) * 170;
+            // Кольцо вокруг поляны
+            for (let i = 0; i < 50; i++) {
+                const angle = (i / 50) * Math.PI * 2;
+                const r = this.CAMP_RADIUS + 3 + Math.random() * 8;
+                const x = this.CAMP_X + Math.cos(angle) * r;
+                const z = this.CAMP_Z + Math.sin(angle) * r;
                 
-                // Пропускаем зону поляны
-                const distFromCamp = Math.sqrt((x - this.CAMP_X) ** 2 + (z - this.CAMP_Z) ** 2);
-                if (distFromCamp < this.CAMP_RADIUS + 12) continue;
-                
-                // Пропускаем уступ spawn (но меньше радиус)
-                const distFromSpawn = Math.sqrt((x - this.SPAWN_X) ** 2 + (z - this.SPAWN_Z) ** 2);
-                if (distFromSpawn < 15) continue;
-                
-                // Пропускаем горы
-                const distFromCenter = Math.sqrt(x * x + z * z);
-                if (distFromCenter > this.MAP_EDGE - 3) continue;
-                
-                const y = this.getTerrainHeight(x, z);
+                if (distToPath(x, z) < 4) continue;
                 
                 const pine = gltf.scene.clone();
-                pine.position.set(x, y, z);
-                // БОЛЬШИЕ деревья - от 3 до 7
-                const s = 3 + Math.random() * 4;
+                pine.position.set(x, this.getTerrainHeightRaycast(x, z), z);
+                const s = 3 + Math.random() * 3;
                 pine.scale.set(s, s, s);
                 pine.rotation.y = Math.random() * Math.PI * 2;
-                pine.traverse(c => {
-                    if (c.isMesh) {
-                        c.castShadow = true;
-                        c.receiveShadow = true;
-                    }
-                });
                 this.scene.add(pine);
-                this.colliders.push({ x, z, radius: 0.5 * s });
-                treeCount++;
+                this.colliders.push({ x, z, radius: 0.4 * s });
             }
-            console.log(`🌲 Густой лес (${treeCount} деревьев)!`);
+            
+            // Лес по всей карте
+            let count = 0;
+            for (let i = 0; i < 200; i++) {
+                const x = (Math.random() - 0.5) * 70;
+                const z = (Math.random() - 0.5) * 70;
+                
+                const distCamp = Math.sqrt((x - this.CAMP_X)**2 + (z - this.CAMP_Z)**2);
+                const distSpawn = Math.sqrt((x - this.SPAWN_X)**2 + (z - this.SPAWN_Z)**2);
+                const distCave = Math.sqrt((x - this.CAVE_X)**2 + (z - this.CAVE_Z)**2);
+                const distCenter = Math.sqrt(x*x + z*z);
+                
+                if (distCamp < this.CAMP_RADIUS + 2) continue;
+                if (distSpawn < 8) continue;
+                if (distCave < 8) continue;
+                if (distCenter > this.MAP_EDGE - 2) continue;
+                if (distToPath(x, z) < 4) continue;
+                
+                const pine = gltf.scene.clone();
+                pine.position.set(x, this.getTerrainHeightRaycast(x, z), z);
+                const s = 2.5 + Math.random() * 3;
+                pine.scale.set(s, s, s);
+                pine.rotation.y = Math.random() * Math.PI * 2;
+                this.scene.add(pine);
+                this.colliders.push({ x, z, radius: 0.4 * s });
+                count++;
+            }
+            console.log(`🌲 Лес: ${count + 50} деревьев`);
         });
         
-        // === МНОГО КАМНЕЙ ПО ЛЕСУ ===
+        // === КАМНИ ===
         this.loader.load('models/rocks.glb', (gltf) => {
-            for (let i = 0; i < 100; i++) {
-                const x = (Math.random() - 0.5) * 160;
-                const z = (Math.random() - 0.5) * 160;
-                
-                const distFromCamp = Math.sqrt((x - this.CAMP_X) ** 2 + (z - this.CAMP_Z) ** 2);
-                if (distFromCamp < this.CAMP_RADIUS) continue;
+            for (let i = 0; i < 50; i++) {
+                const x = (Math.random() - 0.5) * 70;
+                const z = (Math.random() - 0.5) * 70;
                 
                 const distFromCenter = Math.sqrt(x * x + z * z);
                 if (distFromCenter > this.MAP_EDGE) continue;
@@ -672,6 +753,39 @@ class BadrikGame {
                 this.scene.add(pine);
             }
             console.log('🏔️ Горы созданы!');
+        });
+        
+        // === УКАЗАТЕЛЬ НА SPAWN ===
+        this.loader.load('models/signpost.glb', (gltf) => {
+            const sign = gltf.scene;
+            sign.position.set(this.SPAWN_X - 3, 20, this.SPAWN_Z - 3);
+            sign.scale.set(1.2, 1.2, 1.2);
+            sign.rotation.y = Math.PI * 0.75; // Указывает вниз по тропе
+            this.scene.add(sign);
+        });
+        
+        // === УКАЗАТЕЛЬ У ПЕЩЕРЫ ===
+        this.loader.load('models/signpost.glb', (gltf) => {
+            const sign = gltf.scene;
+            sign.position.set(this.CAVE_X + 5, 5, this.CAVE_Z + 5);
+            sign.scale.set(1, 1, 1);
+            sign.rotation.y = -Math.PI / 4;
+            this.scene.add(sign);
+        });
+        
+        // === КАМНИ У ПЕЩЕРЫ ===
+        this.loader.load('models/rocks.glb', (gltf) => {
+            for (let i = 0; i < 8; i++) {
+                const r = gltf.scene.clone();
+                const angle = Math.random() * Math.PI;
+                r.position.set(
+                    this.CAVE_X + Math.cos(angle) * (3 + Math.random() * 3),
+                    5,
+                    this.CAVE_Z + Math.sin(angle) * (3 + Math.random() * 3)
+                );
+                r.scale.set(1.5 + Math.random(), 1.5 + Math.random(), 1.5 + Math.random());
+                this.scene.add(r);
+            }
         });
     }
     
