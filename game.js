@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 class BadrikGame {
-    // === КОНСТАНТЫ КАРТЫ ===
-    CAMP_X = -60;      // Поляна X (юго-запад)
-    CAMP_Z = 60;       // Поляна Z
-    CAMP_RADIUS = 15;  // Радиус поляны
-    SPAWN_X = 60;      // Spawn X (северо-восток)
-    SPAWN_Z = -60;     // Spawn Z
-    MAP_SIZE = 200;    // Размер карты
-    MAP_EDGE = 90;     // Где начинаются горы
+    // === КОНСТАНТЫ КАРТЫ (Cozy Valley) ===
+    CAMP_X = -25;      // Поляна X (юго-запад, низина)
+    CAMP_Z = 25;       // Поляна Z (в Blender это Y)
+    CAMP_RADIUS = 12;  // Радиус поляны
+    SPAWN_X = 35;      // Spawn X (северо-восток, высокий утёс)
+    SPAWN_Z = -35;     // Spawn Z
+    MAP_SIZE = 100;    // Размер карты
+    MAP_EDGE = 45;     // Где начинаются горы
     
     constructor() {
         this.selectedSkin = 'white';
@@ -341,7 +341,7 @@ class BadrikGame {
         return false;
     }
     
-    // === ФУНКЦИЯ ВЫСОТЫ TERRAIN (формула) ===
+    // === ФУНКЦИЯ ВЫСОТЫ TERRAIN (формула для Cozy Valley) ===
     getTerrainHeight(x, z) {
         const distFromCenter = Math.sqrt(x * x + z * z);
         const distFromCamp = Math.sqrt((x - this.CAMP_X) ** 2 + (z - this.CAMP_Z) ** 2);
@@ -349,31 +349,30 @@ class BadrikGame {
         
         let height = 0;
         
-        // === 1. УСТУП НА SPAWN (высокая точка обзора) ===
-        if (distFromSpawn < 12) {
-            height = 15; // Высокий уступ
+        // === 1. ВЫСОКИЙ УТЁС SPAWN (25м) ===
+        if (distFromSpawn < 8) {
+            height = 25;
         }
-        else if (distFromSpawn < 25) {
-            // Плавный спуск с уступа
-            const t = (distFromSpawn - 12) / 13;
-            height = 15 * (1 - t * t); // Квадратичный спуск
+        else if (distFromSpawn < 20) {
+            const t = (distFromSpawn - 8) / 12;
+            height = 25 * (1 - t * t);
         }
-        // === 2. УЮТНАЯ ПОЛЯНА (плоская, в низине) ===
-        else if (distFromCamp < this.CAMP_RADIUS) {
+        // === 2. УЮТНАЯ НИЗИНА (Camp) ===
+        else if (distFromCamp < 15) {
             height = 0;
         }
-        // === 3. ДОЛИНА (почти плоская с лёгкими неровностями) ===
-        else if (distFromCenter < this.MAP_EDGE) {
-            // Очень лёгкие волны, усиливаются к краям
-            const edgeFactor = distFromCenter / this.MAP_EDGE;
-            height = Math.sin(x * 0.05) * Math.cos(z * 0.04) * (1 + edgeFactor * 2);
-            height += Math.sin(x * 0.1 + z * 0.08) * 0.5 * edgeFactor;
+        else if (distFromCamp < 25) {
+            const t = (distFromCamp - 15) / 10;
+            height = t * 3;
         }
-        // === 4. ГОРЫ ПО КРАЯМ ===
+        // === 3. ДОЛИНА ===
+        else if (distFromCenter < this.MAP_EDGE) {
+            height = 2 + Math.sin(x * 0.05) * Math.cos(z * 0.04) * 2;
+        }
+        // === 4. ГОРЫ ===
         else {
-            const t = (distFromCenter - this.MAP_EDGE) / 25;
-            height = 8 + t * 25;
-            height += Math.sin(x * 0.08) * 5 + Math.cos(z * 0.06) * 5;
+            const t = (distFromCenter - this.MAP_EDGE) / 15;
+            height = 10 + t * 25 + Math.sin(x * 0.08) * 5;
         }
         
         return height;
