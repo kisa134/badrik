@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 class BadrikGame {
-    // === КОНСТАНТЫ КАРТЫ "Долина Светлячков" ===
-    CAMP_X = -5;       // Поляна X (центр-лево)
-    CAMP_Z = -5;       // Поляна Z (Blender Y=5 → Three.js Z=-5)
-    CAMP_RADIUS = 14;  // Радиус поляны
-    SPAWN_X = 30;      // Spawn X (правый нижний)
-    SPAWN_Z = 30;      // Spawn Z (Blender Y=-30 → Three.js Z=30)
-    CAVE_X = -30;      // Пещера X
-    CAVE_Z = -30;      // Пещера Z
-    MAP_SIZE = 80;     // Размер карты
-    MAP_EDGE = 36;     // Где начинаются горы
+    // === КОНСТАНТЫ КАРТЫ (плоская с туманом) ===
+    CAMP_X = 0;        // Поляна в центре
+    CAMP_Z = 0;
+    CAMP_RADIUS = 12;
+    SPAWN_X = 25;      // Spawn недалеко от поляны
+    SPAWN_Z = 25;
+    CAVE_X = -35;      // Пещера (для указателя)
+    CAVE_Z = -35;
+    MAP_SIZE = 100;    // Размер карты
+    MAP_EDGE = 45;     // Граница (для тумана)
     
     constructor() {
         this.selectedSkin = 'white';
@@ -257,9 +257,9 @@ class BadrikGame {
     initThreeJS() {
         this.scene = new THREE.Scene();
         
-        // "ЗОЛОТОЙ ЧАС" - тёплое небо
-        this.scene.background = new THREE.Color(0xFFE4B5);
-        this.scene.fog = new THREE.FogExp2(0xFFDAAB, 0.006);
+        // Тёплое небо + ГУСТОЙ ТУМАН по краям
+        this.scene.background = new THREE.Color(0x87CEEB);  // Голубое небо
+        this.scene.fog = new THREE.Fog(0xC9E8C9, 30, 60);   // Зелёный туман: начало 30м, конец 60м
         
         const canvas = document.getElementById('gameCanvas');
         this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
@@ -343,96 +343,9 @@ class BadrikGame {
         return false;
     }
     
-    // === ФУНКЦИЯ ВЫСОТЫ TERRAIN "Долина Светлячков" ===
+    // === ПРОСТАЯ ПЛОСКАЯ КАРТА ===
     getTerrainHeight(x, z) {
-        const distFromCenter = Math.sqrt(x * x + z * z);
-        const distFromCamp = Math.sqrt((x - this.CAMP_X) ** 2 + (z - this.CAMP_Z) ** 2);
-        const distFromSpawn = Math.sqrt((x - this.SPAWN_X) ** 2 + (z - this.SPAWN_Z) ** 2);
-        const distFromCave = Math.sqrt((x - this.CAVE_X) ** 2 + (z - this.CAVE_Z) ** 2);
-        
-        // Точки пути серпантина (Blender Y → Three.js -Z)
-        const pathPoints = [
-            {x: 30, z: 30}, {x: 25, z: 22}, {x: 15, z: 18},
-            {x: 5, z: 12}, {x: -8, z: 5}, {x: -12, z: -5},
-            {x: -5, z: -5},  // ПОЛЯНА
-            {x: -12, z: -12}, {x: -20, z: -20}, {x: -28, z: -28}, {x: -30, z: -30}
-        ];
-        
-        // Расстояние до тропы
-        let minDistToPath = Infinity;
-        let pathProgress = 0;
-        let totalLen = 0;
-        
-        for (let i = 0; i < pathPoints.length - 1; i++) {
-            const p1 = pathPoints[i];
-            const p2 = pathPoints[i + 1];
-            const dx = p2.x - p1.x;
-            const dz = p2.z - p1.z;
-            const len = Math.sqrt(dx * dx + dz * dz);
-            if (len < 0.01) continue;
-            
-            const tx = (x - p1.x) * dx / len + (z - p1.z) * dz / len;
-            const projLen = Math.max(0, Math.min(len, tx));
-            const closestX = p1.x + dx * projLen / len;
-            const closestZ = p1.z + dz * projLen / len;
-            const dist = Math.sqrt((x - closestX) ** 2 + (z - closestZ) ** 2);
-            
-            if (dist < minDistToPath) {
-                minDistToPath = dist;
-                pathProgress = (totalLen + projLen);
-            }
-            totalLen += len;
-        }
-        pathProgress = totalLen > 0 ? pathProgress / totalLen : 0;
-        
-        const SPAWN_HEIGHT = 20;
-        const CAMP_HEIGHT = 0;
-        const CAVE_HEIGHT = 5;
-        const PATH_WIDTH = 5;
-        
-        let height = 0;
-        
-        // === 1. ПЛОСКИЕ ПЛОЩАДКИ ===
-        if (distFromSpawn < 6) {
-            return SPAWN_HEIGHT;
-        }
-        if (distFromCamp < this.CAMP_RADIUS) {
-            return CAMP_HEIGHT;
-        }
-        if (distFromCave < 6) {
-            return CAVE_HEIGHT;
-        }
-        
-        // === 2. ТРОПА (пологий пандус) ===
-        if (minDistToPath < PATH_WIDTH) {
-            if (pathProgress < 0.55) {
-                const t = pathProgress / 0.55;
-                height = SPAWN_HEIGHT * (1 - t) + CAMP_HEIGHT * t;
-            } else {
-                const t = (pathProgress - 0.55) / 0.45;
-                height = CAMP_HEIGHT * (1 - t) + CAVE_HEIGHT * t;
-            }
-            return height;
-        }
-        
-        // === 3. ПЕРЕХОДНЫЕ ЗОНЫ ===
-        if (distFromSpawn < 14) {
-            const t = (distFromSpawn - 6) / 8;
-            return SPAWN_HEIGHT * (1 - t * t) + Math.sin(x * 0.1) * 2;
-        }
-        if (distFromCamp < this.CAMP_RADIUS + 10) {
-            const t = (distFromCamp - this.CAMP_RADIUS) / 10;
-            return t * 4 + Math.sin(x * 0.1) * 1.5;
-        }
-        
-        // === 4. ЛЕС (холмы) ===
-        if (distFromCenter < this.MAP_EDGE) {
-            return 3 + Math.sin(x * 0.08) * 2 + Math.cos(z * 0.08) * 2;
-        }
-        
-        // === 5. ГОРЫ (стены) ===
-        const t = (distFromCenter - this.MAP_EDGE) / 10;
-        return 15 + t * 20 + Math.sin(x * 0.1) * 5;
+        return 0;  // Всё на высоте 0
     }
     
     createWorld() {
@@ -470,29 +383,32 @@ class BadrikGame {
         // === ДОМИК ===
         this.loader.load('models/cabin.glb', (gltf) => {
             const cabin = gltf.scene;
-            cabin.position.set(cx - 8, 0, cz + 5);
-            cabin.scale.set(2, 2, 2);
-            cabin.rotation.y = Math.PI / 6;
+            cabin.position.set(cx - 10, 0, cz + 6);
+            cabin.scale.set(2.5, 2.5, 2.5);
+            cabin.rotation.y = Math.PI / 4;
             this.scene.add(cabin);
-            this.colliders.push({ x: cx - 8, z: cz + 5, radius: 3 });
+            this.colliders.push({ x: cx - 10, z: cz + 6, radius: 4 });
         });
         
-        // === КОСТЁР в центре ===
+        // === КОСТЁР в центре (МАЛЕНЬКИЙ) ===
         this.loader.load('models/campfire.glb', (gltf) => {
             const fire = gltf.scene;
             fire.position.set(cx, 0, cz);
-            fire.scale.set(1.5, 1.5, 1.5);
+            fire.scale.set(0.8, 0.8, 0.8);  // Маленький!
             this.scene.add(fire);
-            this.createFireParticles(cx, cz);
+            
+            // Улучшенные частицы и свечение
+            this.createFireEffect(cx, cz);
         });
         
-        // === ПЕНЬКИ вокруг костра (сиденья) ===
+        // === ПЕНЬКИ вокруг костра (МАЛЕНЬКИЕ сиденья) ===
         this.loader.load('models/stump.glb', (gltf) => {
-            const seats = [{x:3, z:2}, {x:-2, z:3}, {x:2, z:-3}, {x:-3, z:-2}];
+            const seats = [{x:2.5, z:1.5}, {x:-1.5, z:2.5}, {x:1.5, z:-2.5}, {x:-2.5, z:-1.5}];
             seats.forEach(pos => {
                 const s = gltf.scene.clone();
                 s.position.set(cx + pos.x, 0, cz + pos.z);
-                s.scale.set(0.6, 0.6, 0.6);
+                s.scale.set(0.3, 0.3, 0.3);  // Маленькие!
+                s.rotation.y = Math.random() * Math.PI * 2;
                 this.scene.add(s);
             });
         });
@@ -500,73 +416,49 @@ class BadrikGame {
         // === ТОПОР В ПНЕ ===
         this.loader.load('models/axe_in_stump.glb', (gltf) => {
             const axe = gltf.scene;
-            axe.position.set(cx + 6, 0, cz - 4);
-            axe.scale.set(1.5, 1.5, 1.5);
+            axe.position.set(cx + 7, 0, cz - 5);
+            axe.scale.set(1.2, 1.2, 1.2);
             this.scene.add(axe);
         });
         
         // === ТЕЛЕГА С БРЁВНАМИ ===
         this.loader.load('models/cart.glb', (gltf) => {
             const cart = gltf.scene;
-            cart.position.set(cx + 10, 0, cz + 3);
+            cart.position.set(cx + 12, 0, cz + 4);
             cart.scale.set(2, 2, 2);
             cart.rotation.y = -Math.PI / 5;
             this.scene.add(cart);
-            this.colliders.push({ x: cx + 10, z: cz + 3, radius: 2 });
+            this.colliders.push({ x: cx + 12, z: cz + 4, radius: 2 });
         });
         
         // === БОЧКИ ===
         this.loader.load('models/barrel.glb', (gltf) => {
-            const b1 = gltf.scene.clone();
-            b1.position.set(cx - 5, 0, cz - 6);
-            b1.scale.set(1.2, 1.2, 1.2);
-            this.scene.add(b1);
-            
-            const b2 = gltf.scene.clone();
-            b2.position.set(cx - 6, 0, cz - 5);
-            b2.scale.set(1, 1, 1);
-            this.scene.add(b2);
-        });
-        
-        // === ДОСКИ ===
-        this.loader.load('models/planks.glb', (gltf) => {
-            const p = gltf.scene;
-            p.position.set(cx + 7, 0, cz - 7);
-            p.scale.set(1.5, 1.5, 1.5);
-            this.scene.add(p);
+            const positions = [{x: -6, z: -7}, {x: -7, z: -5.5}, {x: 8, z: 7}];
+            positions.forEach(pos => {
+                const b = gltf.scene.clone();
+                b.position.set(cx + pos.x, 0, cz + pos.z);
+                b.scale.set(1, 1, 1);
+                this.scene.add(b);
+            });
         });
         
         // === СУНДУК ===
         this.loader.load('models/chest.glb', (gltf) => {
             const chest = gltf.scene;
-            chest.position.set(cx - 4, 0, cz + 8);
-            chest.scale.set(0.8, 0.8, 0.8);
+            chest.position.set(cx - 5, 0, cz + 10);
+            chest.scale.set(1, 1, 1);
             this.scene.add(chest);
         });
         
-        // === КУСТЫ вокруг поляны ===
-        this.loader.load('models/bush_succulent.glb', (gltf) => {
-            for (let i = 0; i < 20; i++) {
-                const angle = Math.random() * Math.PI * 2;
-                const r = this.CAMP_RADIUS + 2 + Math.random() * 5;
-                const x = cx + Math.cos(angle) * r;
-                const z = cz + Math.sin(angle) * r;
-                const bush = gltf.scene.clone();
-                bush.position.set(x, 0, z);
-                const s = 0.8 + Math.random() * 0.5;
-                bush.scale.set(s, s, s);
-                this.scene.add(bush);
-            }
-        });
-        
-        // === ГРИБЫ ===
+        // === ГРИБЫ вокруг ===
         this.loader.load('models/mushrooms.glb', (gltf) => {
-            for (let i = 0; i < 10; i++) {
+            for (let i = 0; i < 15; i++) {
                 const m = gltf.scene.clone();
-                const x = cx + (Math.random() - 0.5) * 25;
-                const z = cz + (Math.random() - 0.5) * 25;
-                m.position.set(x, 0, z);
-                m.scale.set(0.3, 0.3, 0.3);
+                const angle = Math.random() * Math.PI * 2;
+                const r = 8 + Math.random() * 10;
+                m.position.set(cx + Math.cos(angle) * r, 0, cz + Math.sin(angle) * r);
+                m.scale.set(0.25, 0.25, 0.25);
+                m.rotation.y = Math.random() * Math.PI * 2;
                 this.scene.add(m);
             }
         });
@@ -575,85 +467,56 @@ class BadrikGame {
     }
     
     createForestZone() {
-        // Точки пути (для проверки "не на тропе")
-        const pathPoints = [
-            {x: 30, z: 30}, {x: 25, z: 22}, {x: 15, z: 18},
-            {x: 5, z: 12}, {x: -8, z: 5}, {x: -12, z: -5},
-            {x: -5, z: -5}, {x: -12, z: -12}, {x: -20, z: -20}, 
-            {x: -28, z: -28}, {x: -30, z: -30}
-        ];
+        const cx = this.CAMP_X;
+        const cz = this.CAMP_Z;
         
-        const distToPath = (x, z) => {
-            let min = Infinity;
-            for (let i = 0; i < pathPoints.length - 1; i++) {
-                const p1 = pathPoints[i], p2 = pathPoints[i+1];
-                const dx = p2.x - p1.x, dz = p2.z - p1.z;
-                const len = Math.sqrt(dx*dx + dz*dz);
-                if (len < 0.1) continue;
-                const t = Math.max(0, Math.min(1, ((x-p1.x)*dx + (z-p1.z)*dz) / (len*len)));
-                const cx = p1.x + t * dx, cz = p1.z + t * dz;
-                min = Math.min(min, Math.sqrt((x-cx)**2 + (z-cz)**2));
-            }
-            return min;
-        };
-        
-        // === ДЕРЕВЬЯ ВОКРУГ ПОЛЯНЫ (густое кольцо) ===
+        // === ДЕРЕВЬЯ - густое кольцо вокруг поляны ===
         this.loader.load('models/pine.glb', (gltf) => {
-            // Кольцо вокруг поляны
-            for (let i = 0; i < 50; i++) {
-                const angle = (i / 50) * Math.PI * 2;
-                const r = this.CAMP_RADIUS + 3 + Math.random() * 8;
-                const x = this.CAMP_X + Math.cos(angle) * r;
-                const z = this.CAMP_Z + Math.sin(angle) * r;
-                
-                if (distToPath(x, z) < 4) continue;
-                
-                const pine = gltf.scene.clone();
-                pine.position.set(x, this.getTerrainHeightRaycast(x, z), z);
-                const s = 3 + Math.random() * 3;
-                pine.scale.set(s, s, s);
-                pine.rotation.y = Math.random() * Math.PI * 2;
-                this.scene.add(pine);
-                this.colliders.push({ x, z, radius: 0.4 * s });
-            }
-            
-            // Лес по всей карте
             let count = 0;
-            for (let i = 0; i < 200; i++) {
-                const x = (Math.random() - 0.5) * 70;
-                const z = (Math.random() - 0.5) * 70;
-                
-                const distCamp = Math.sqrt((x - this.CAMP_X)**2 + (z - this.CAMP_Z)**2);
-                const distSpawn = Math.sqrt((x - this.SPAWN_X)**2 + (z - this.SPAWN_Z)**2);
-                const distCave = Math.sqrt((x - this.CAVE_X)**2 + (z - this.CAVE_Z)**2);
-                const distCenter = Math.sqrt(x*x + z*z);
-                
-                if (distCamp < this.CAMP_RADIUS + 2) continue;
-                if (distSpawn < 8) continue;
-                if (distCave < 8) continue;
-                if (distCenter > this.MAP_EDGE - 2) continue;
-                if (distToPath(x, z) < 4) continue;
+            
+            // Кольцо вокруг поляны (создаёт уют)
+            for (let i = 0; i < 40; i++) {
+                const angle = (i / 40) * Math.PI * 2;
+                const r = this.CAMP_RADIUS + 5 + Math.random() * 8;
+                const x = cx + Math.cos(angle) * r;
+                const z = cz + Math.sin(angle) * r;
                 
                 const pine = gltf.scene.clone();
-                pine.position.set(x, this.getTerrainHeightRaycast(x, z), z);
-                const s = 2.5 + Math.random() * 3;
+                pine.position.set(x, 0, z);
+                const s = 3 + Math.random() * 2;
                 pine.scale.set(s, s, s);
                 pine.rotation.y = Math.random() * Math.PI * 2;
                 this.scene.add(pine);
-                this.colliders.push({ x, z, radius: 0.4 * s });
+                this.colliders.push({ x, z, radius: 0.5 });
                 count++;
             }
-            console.log(`🌲 Лес: ${count + 50} деревьев`);
+            
+            // Деревья по всей карте (не в центре)
+            for (let i = 0; i < 150; i++) {
+                const x = (Math.random() - 0.5) * 90;
+                const z = (Math.random() - 0.5) * 90;
+                
+                const distCamp = Math.sqrt((x - cx)**2 + (z - cz)**2);
+                if (distCamp < this.CAMP_RADIUS + 3) continue;  // Не на поляне
+                
+                const pine = gltf.scene.clone();
+                pine.position.set(x, 0, z);
+                const s = 2.5 + Math.random() * 2.5;
+                pine.scale.set(s, s, s);
+                pine.rotation.y = Math.random() * Math.PI * 2;
+                this.scene.add(pine);
+                this.colliders.push({ x, z, radius: 0.5 });
+                count++;
+            }
+            
+            console.log(`🌲 Лес: ${count} деревьев`);
         });
         
-        // === КАМНИ ===
+        // === КАМНИ разбросаны ===
         this.loader.load('models/rocks.glb', (gltf) => {
-            for (let i = 0; i < 50; i++) {
-                const x = (Math.random() - 0.5) * 70;
-                const z = (Math.random() - 0.5) * 70;
-                
-                const distFromCenter = Math.sqrt(x * x + z * z);
-                if (distFromCenter > this.MAP_EDGE) continue;
+            for (let i = 0; i < 40; i++) {
+                const x = (Math.random() - 0.5) * 80;
+                const z = (Math.random() - 0.5) * 80;
                 
                 const y = this.getTerrainHeight(x, z);
                 const rock = gltf.scene.clone();
@@ -789,6 +652,78 @@ class BadrikGame {
         });
     }
     
+    // === УЛУЧШЕННЫЙ ОГОНЬ СО СВЕЧЕНИЕМ И ИСКРАМИ ===
+    createFireEffect(cx, cz) {
+        // 1. СВЕЧЕНИЕ (PointLight)
+        const fireLight = new THREE.PointLight(0xff6600, 3, 15);
+        fireLight.position.set(cx, 1, cz);
+        this.scene.add(fireLight);
+        this.fireLight = fireLight;
+        
+        // 2. ЧАСТИЦЫ ИСКР (летят вверх)
+        this.fireParticles = [];
+        for (let i = 0; i < 50; i++) {
+            const size = 0.02 + Math.random() * 0.04;
+            const geometry = new THREE.SphereGeometry(size, 6, 6);
+            const material = new THREE.MeshBasicMaterial({
+                color: Math.random() > 0.3 ? 0xff6600 : 0xffcc00,
+                transparent: true,
+                opacity: 0.9
+            });
+            
+            const particle = new THREE.Mesh(geometry, material);
+            particle.position.set(
+                cx + (Math.random() - 0.5) * 0.3,
+                0.2 + Math.random() * 0.5,
+                cz + (Math.random() - 0.5) * 0.3
+            );
+            
+            this.fireParticles.push({
+                mesh: particle,
+                velocity: 0.3 + Math.random() * 0.7,
+                life: Math.random(),
+                cx: cx,
+                cz: cz,
+                startY: particle.position.y
+            });
+            
+            this.scene.add(particle);
+        }
+        
+        // 3. GLOW SPRITE (мягкое свечение)
+        const glowTexture = this.createGlowTexture();
+        const glowMaterial = new THREE.SpriteMaterial({
+            map: glowTexture,
+            color: 0xff6600,
+            transparent: true,
+            opacity: 0.6,
+            blending: THREE.AdditiveBlending
+        });
+        const glowSprite = new THREE.Sprite(glowMaterial);
+        glowSprite.position.set(cx, 0.8, cz);
+        glowSprite.scale.set(4, 4, 1);
+        this.scene.add(glowSprite);
+        this.fireGlow = glowSprite;
+    }
+    
+    createGlowTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        
+        const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gradient.addColorStop(0, 'rgba(255, 150, 50, 1)');
+        gradient.addColorStop(0.3, 'rgba(255, 100, 0, 0.5)');
+        gradient.addColorStop(1, 'rgba(255, 50, 0, 0)');
+        
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 64, 64);
+        
+        const texture = new THREE.CanvasTexture(canvas);
+        return texture;
+    }
+
     createFireParticles(cx = 0, cz = 0) {
         // Частицы огня
         this.fireParticles = [];
@@ -826,14 +761,13 @@ class BadrikGame {
             this.dog = gltf.scene;
             this.dog.scale.set(1, 1, 1);
             
-            // Spawn на уступе с видом на долину
-            const spawnX = this.SPAWN_X;
-            const spawnZ = this.SPAWN_Z;
-            const spawnY = this.getTerrainHeight(spawnX, spawnZ);
-            this.dog.position.set(spawnX, spawnY, spawnZ);
+            // Spawn рядом с поляной (плоская карта)
+            const spawnX = 25;
+            const spawnZ = 25;
+            this.dog.position.set(spawnX, 0, spawnZ);
             
-            // Смотрит на долину (в сторону поляны)
-            this.dog.rotation.y = Math.PI * 0.75;
+            // Смотрит на костёр (в центр)
+            this.dog.rotation.y = Math.PI * 1.25;
             
             this.applyTextureToModel(this.dog, this.selectedSkin);
             this.scene.add(this.dog);
@@ -1294,20 +1228,35 @@ class BadrikGame {
             this.fireLight2.intensity = 0.5 + Math.sin(time * 10) * 0.2;
         }
         
-        // Частицы огня
+        // Частицы огня + мерцание света
         if (this.fireParticles) {
             this.fireParticles.forEach(p => {
                 p.life += delta * p.velocity;
                 const cx = p.cx || this.CAMP_X;
                 const cz = p.cz || this.CAMP_Z;
-                p.mesh.position.y = (p.life % 1) * 1.5;
-                p.mesh.position.x = cx + Math.sin(time * 3 + p.life * 5) * 0.2;
-                p.mesh.position.z = cz + Math.cos(time * 2 + p.life * 4) * 0.2;
-                p.mesh.material.opacity = 1 - (p.life % 1);
                 
-                const scale = 0.05 + (1 - (p.life % 1)) * 0.1;
+                // Искры летят вверх и исчезают
+                const lifePhase = p.life % 1;
+                p.mesh.position.y = 0.2 + lifePhase * 2;  // Выше летят
+                p.mesh.position.x = cx + Math.sin(time * 5 + p.life * 10) * 0.15;
+                p.mesh.position.z = cz + Math.cos(time * 4 + p.life * 8) * 0.15;
+                p.mesh.material.opacity = (1 - lifePhase) * 0.9;
+                
+                const scale = 0.03 + (1 - lifePhase) * 0.05;
                 p.mesh.scale.set(scale, scale, scale);
             });
+            
+            // Мерцание света костра
+            if (this.fireLight) {
+                this.fireLight.intensity = 2.5 + Math.sin(time * 8) * 0.5 + Math.random() * 0.3;
+            }
+            
+            // Пульсация свечения
+            if (this.fireGlow) {
+                const glowScale = 3.5 + Math.sin(time * 3) * 0.5;
+                this.fireGlow.scale.set(glowScale, glowScale, 1);
+                this.fireGlow.material.opacity = 0.4 + Math.sin(time * 5) * 0.1;
+            }
         }
     }
     
