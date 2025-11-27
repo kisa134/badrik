@@ -382,7 +382,7 @@ class BadrikGame {
             });
         });
         
-        console.log('🌙 Ночной лес загружается...');
+        console.log('☀️ Дневная поляна загружается...');
     }
     
     createFireParticles() {
@@ -419,18 +419,13 @@ class BadrikGame {
         this.loader.load('bulldog.glb', (gltf) => {
             this.dog = gltf.scene;
             this.dog.scale.set(1, 1, 1);
-            // Появляется на краю леса, далеко от костра
-            this.dog.position.set(-10, 0.15, -8);
-            this.dog.rotation.y = Math.PI / 4; // Смотрит в сторону костра
+            // Появляется рядом с костром для начала
+            this.dog.position.set(3, 0, 3);
+            this.dog.rotation.y = -Math.PI / 4;
             
             this.applyTextureToModel(this.dog, this.selectedSkin);
             this.scene.add(this.dog);
             this.setupAnimations(gltf);
-            
-            // Показываем подсказку
-            setTimeout(() => {
-                this.showNotification('🌙 Найди источник света в темноте...');
-            }, 2000);
             
             // Мышь сидит у костра
             this.loadBatAtCampfire();
