@@ -237,8 +237,10 @@ class BadrikGame {
     
     initThreeJS() {
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x87ceeb);
-        this.scene.fog = new THREE.Fog(0x87ceeb, 30, 100);
+        
+        // Ночное небо с градиентом
+        this.scene.background = new THREE.Color(0x0a0a1a);
+        this.scene.fog = new THREE.FogExp2(0x0a0a1a, 0.025);
         
         const canvas = document.getElementById('gameCanvas');
         this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
@@ -247,6 +249,8 @@ class BadrikGame {
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 0.8;
         
         window.addEventListener('resize', () => {
             if (!this.isInMenu) {
@@ -259,151 +263,344 @@ class BadrikGame {
 
     
     setupLights() {
-        const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-        sun.position.set(30, 50, 30);
-        sun.castShadow = true;
-        sun.shadow.camera.left = -20;
-        sun.shadow.camera.right = 20;
-        sun.shadow.camera.top = 20;
-        sun.shadow.camera.bottom = -20;
-        sun.shadow.mapSize.width = 2048;
-        sun.shadow.mapSize.height = 2048;
-        this.scene.add(sun);
+        // Лунный свет (холодный, синеватый)
+        this.moonLight = new THREE.DirectionalLight(0x4a6fa5, 0.4);
+        this.moonLight.position.set(-30, 40, -20);
+        this.moonLight.castShadow = true;
+        this.moonLight.shadow.camera.left = -50;
+        this.moonLight.shadow.camera.right = 50;
+        this.moonLight.shadow.camera.top = 50;
+        this.moonLight.shadow.camera.bottom = -50;
+        this.moonLight.shadow.mapSize.width = 2048;
+        this.moonLight.shadow.mapSize.height = 2048;
+        this.moonLight.shadow.bias = -0.0001;
+        this.scene.add(this.moonLight);
         
-        this.scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-        this.scene.add(new THREE.HemisphereLight(0x87ceeb, 0x3d5c3d, 0.5));
+        // Мягкий ночной ambient
+        this.scene.add(new THREE.AmbientLight(0x1a1a2e, 0.3));
+        
+        // Hemisphere: тёмно-синее небо, тёмная земля
+        this.scene.add(new THREE.HemisphereLight(0x1a1a3a, 0x0a0a0a, 0.2));
+        
+        // Свет от костра (тёплый, оранжевый)
+        this.fireLight = new THREE.PointLight(0xff6600, 2, 15);
+        this.fireLight.position.set(0, 0.5, 0);
+        this.fireLight.castShadow = true;
+        this.scene.add(this.fireLight);
+        
+        // Второй свет костра для мерцания
+        this.fireLight2 = new THREE.PointLight(0xff4400, 1, 10);
+        this.fireLight2.position.set(0, 0.3, 0);
+        this.scene.add(this.fireLight2);
+        
+        // Создаём небо со звёздами
+        this.createStarrySky();
+        
+        // Создаём светлячки
+        this.createFireflies();
+        
+        // Луна
+        this.createMoon();
+    }
+    
+    createStarrySky() {
+        const starCount = 2000;
+        const starGeometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(starCount * 3);
+        const sizes = new Float32Array(starCount);
+        
+        for (let i = 0; i < starCount; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.random() * Math.PI * 0.5; // Только верхняя полусфера
+            const r = 200;
+            
+            positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+            positions[i * 3 + 1] = r * Math.cos(phi) + 20;
+            positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+            sizes[i] = Math.random() * 2 + 0.5;
+        }
+        
+        starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        starGeometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+        
+        const starMaterial = new THREE.PointsMaterial({
+            color: 0xffffff,
+            size: 0.5,
+            transparent: true,
+            opacity: 0.8,
+            sizeAttenuation: true
+        });
+        
+        this.stars = new THREE.Points(starGeometry, starMaterial);
+        this.scene.add(this.stars);
+    }
+    
+    createMoon() {
+        const moonGeometry = new THREE.SphereGeometry(8, 32, 32);
+        const moonMaterial = new THREE.MeshBasicMaterial({
+            color: 0xffffee,
+            transparent: true,
+            opacity: 0.9
+        });
+        this.moon = new THREE.Mesh(moonGeometry, moonMaterial);
+        this.moon.position.set(-80, 60, -100);
+        this.scene.add(this.moon);
+        
+        // Свечение вокруг луны
+        const glowGeometry = new THREE.SphereGeometry(12, 32, 32);
+        const glowMaterial = new THREE.MeshBasicMaterial({
+            color: 0x4a6fa5,
+            transparent: true,
+            opacity: 0.1,
+            side: THREE.BackSide
+        });
+        const moonGlow = new THREE.Mesh(glowGeometry, glowMaterial);
+        moonGlow.position.copy(this.moon.position);
+        this.scene.add(moonGlow);
+    }
+    
+    createFireflies() {
+        this.fireflies = [];
+        const fireflyCount = 50;
+        
+        for (let i = 0; i < fireflyCount; i++) {
+            const geometry = new THREE.SphereGeometry(0.03, 8, 8);
+            const material = new THREE.MeshBasicMaterial({
+                color: 0xffff88,
+                transparent: true,
+                opacity: 0
+            });
+            
+            const firefly = new THREE.Mesh(geometry, material);
+            firefly.position.set(
+                (Math.random() - 0.5) * 40,
+                Math.random() * 3 + 0.5,
+                (Math.random() - 0.5) * 40
+            );
+            
+            // Добавляем свет к каждому светлячку
+            const light = new THREE.PointLight(0xffff88, 0, 2);
+            firefly.add(light);
+            
+            this.fireflies.push({
+                mesh: firefly,
+                light: light,
+                phase: Math.random() * Math.PI * 2,
+                speed: 0.5 + Math.random() * 1,
+                baseY: firefly.position.y,
+                glowPhase: Math.random() * Math.PI * 2
+            });
+            
+            this.scene.add(firefly);
+        }
     }
     
     createWorld() {
-        // Загружаем красивый хаб из отдельных моделей
+        // === ПЛОТНЫЙ НОЧНОЙ ЛЕС ===
         
-        // Земля - поляна
-        this.loader.load('models/ground.glb', (gltf) => {
-            const ground = gltf.scene;
-            ground.receiveShadow = true;
-            this.scene.add(ground);
+        // Большая лесная поляна
+        const groundGeometry = new THREE.CircleGeometry(60, 64);
+        const groundMaterial = new THREE.MeshStandardMaterial({
+            color: 0x1a2f1a,
+            roughness: 0.9
         });
+        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        this.scene.add(ground);
         
-        // Ёлки по кругу
-        const pinePositions = [
-            {x: 15, z: 0}, {x: -15, z: 0}, {x: 0, z: 15}, {x: 0, z: -15},
-            {x: 12, z: 12}, {x: -12, z: 12}, {x: 12, z: -12}, {x: -12, z: -12},
-            {x: 18, z: 8}, {x: -18, z: 8}, {x: 18, z: -8}, {x: -18, z: -8}
-        ];
-        
+        // Генерируем МНОГО деревьев кольцами
         this.loader.load('models/pine.glb', (gltf) => {
-            pinePositions.forEach((pos, i) => {
+            const treePositions = [];
+            
+            // Внутреннее кольцо (редкие деревья у поляны)
+            for (let i = 0; i < 16; i++) {
+                const angle = (i / 16) * Math.PI * 2 + Math.random() * 0.3;
+                const r = 12 + Math.random() * 3;
+                treePositions.push({
+                    x: Math.cos(angle) * r,
+                    z: Math.sin(angle) * r,
+                    scale: 1.5 + Math.random() * 0.5
+                });
+            }
+            
+            // Среднее кольцо (плотнее)
+            for (let i = 0; i < 28; i++) {
+                const angle = (i / 28) * Math.PI * 2 + Math.random() * 0.2;
+                const r = 18 + Math.random() * 4;
+                treePositions.push({
+                    x: Math.cos(angle) * r,
+                    z: Math.sin(angle) * r,
+                    scale: 2 + Math.random() * 1
+                });
+            }
+            
+            // Внешнее кольцо (очень плотно, закрывает горизонт)
+            for (let i = 0; i < 50; i++) {
+                const angle = (i / 50) * Math.PI * 2 + Math.random() * 0.15;
+                const r = 28 + Math.random() * 8;
+                treePositions.push({
+                    x: Math.cos(angle) * r,
+                    z: Math.sin(angle) * r,
+                    scale: 2.5 + Math.random() * 1.5
+                });
+            }
+            
+            // Дальний ряд (силуэты)
+            for (let i = 0; i < 70; i++) {
+                const angle = (i / 70) * Math.PI * 2 + Math.random() * 0.1;
+                const r = 40 + Math.random() * 15;
+                treePositions.push({
+                    x: Math.cos(angle) * r,
+                    z: Math.sin(angle) * r,
+                    scale: 3 + Math.random() * 2
+                });
+            }
+            
+            // Создаём деревья
+            treePositions.forEach(pos => {
                 const pine = gltf.scene.clone();
                 pine.position.set(pos.x, 0, pos.z);
-                pine.scale.set(0.8 + Math.random() * 0.4, 0.8 + Math.random() * 0.4, 0.8 + Math.random() * 0.4);
+                pine.scale.set(pos.scale, pos.scale, pos.scale);
                 pine.rotation.y = Math.random() * Math.PI * 2;
-                pine.castShadow = true;
+                pine.traverse(child => {
+                    if (child.isMesh) {
+                        child.castShadow = true;
+                        child.receiveShadow = true;
+                    }
+                });
                 this.scene.add(pine);
             });
+            
+            console.log(`🌲 Загружено ${treePositions.length} деревьев!`);
         });
         
-        // Костёр в центре
+        // Костёр в центре поляны
         this.loader.load('models/campfire.glb', (gltf) => {
             const fire = gltf.scene;
             fire.position.set(0, 0, 0);
-            fire.scale.set(1.5, 1.5, 1.5);
+            fire.scale.set(2, 2, 2);
             fire.castShadow = true;
             this.scene.add(fire);
+            
+            // Создаём частицы огня
+            this.createFireParticles();
         });
         
-        // Грибы
+        // Грибы вокруг
         const mushroomPositions = [
-            {x: 5, z: 8}, {x: -6, z: 7}, {x: 8, z: -5}, {x: -7, z: -8}
+            {x: 5, z: 8}, {x: -6, z: 7}, {x: 8, z: -5}, {x: -7, z: -8},
+            {x: 3, z: -9}, {x: -4, z: 6}, {x: 9, z: 2}, {x: -8, z: -3}
         ];
         this.loader.load('models/mushrooms.glb', (gltf) => {
             mushroomPositions.forEach(pos => {
                 const mush = gltf.scene.clone();
                 mush.position.set(pos.x, 0, pos.z);
-                mush.scale.set(0.6, 0.6, 0.6);
+                mush.scale.set(0.4 + Math.random() * 0.3, 0.4 + Math.random() * 0.3, 0.4 + Math.random() * 0.3);
                 mush.rotation.y = Math.random() * Math.PI * 2;
                 this.scene.add(mush);
             });
         });
         
-        // Указатель
-        this.loader.load('models/signpost.glb', (gltf) => {
-            const sign = gltf.scene;
-            sign.position.set(-5, 0, -3);
-            sign.scale.set(1, 1, 1);
-            sign.rotation.y = Math.PI / 4;
-            this.scene.add(sign);
-        });
-        
         // Камни
         const rockPositions = [
-            {x: 10, z: 5}, {x: -8, z: -6}, {x: 6, z: -10}
+            {x: 10, z: 5}, {x: -8, z: -6}, {x: 6, z: -10},
+            {x: -5, z: 9}, {x: 7, z: 7}, {x: -9, z: 4}
         ];
         this.loader.load('models/rocks.glb', (gltf) => {
             rockPositions.forEach(pos => {
                 const rock = gltf.scene.clone();
                 rock.position.set(pos.x, 0, pos.z);
-                rock.scale.set(0.5 + Math.random() * 0.3, 0.5 + Math.random() * 0.3, 0.5 + Math.random() * 0.3);
+                const s = 0.3 + Math.random() * 0.4;
+                rock.scale.set(s, s, s);
                 rock.rotation.y = Math.random() * Math.PI * 2;
                 this.scene.add(rock);
             });
         });
         
-        // Пеньки
+        // Пеньки для сидения
+        const stumpPositions = [
+            {x: 4, z: 3}, {x: -3, z: 4}, {x: 3, z: -4}
+        ];
         this.loader.load('models/stump.glb', (gltf) => {
-            const stump = gltf.scene;
-            stump.position.set(8, 0, 3);
-            stump.scale.set(0.8, 0.8, 0.8);
-            this.scene.add(stump);
+            stumpPositions.forEach(pos => {
+                const stump = gltf.scene.clone();
+                stump.position.set(pos.x, 0, pos.z);
+                stump.scale.set(0.6, 0.6, 0.6);
+                stump.rotation.y = Math.random() * Math.PI * 2;
+                this.scene.add(stump);
+            });
         });
         
-        // СУНДУК (интерактивный!)
-        this.loader.load('models/chest.glb', (gltf) => {
-            this.chest = gltf.scene;
-            this.chest.position.set(5, 0, -5);
-            this.chest.scale.set(1, 1, 1);
-            this.chest.rotation.y = -Math.PI / 4;
-            this.scene.add(this.chest);
+        console.log('🌙 Ночной лес загружается...');
+    }
+    
+    createFireParticles() {
+        // Частицы огня
+        this.fireParticles = [];
+        const particleCount = 30;
+        
+        for (let i = 0; i < particleCount; i++) {
+            const geometry = new THREE.SphereGeometry(0.05 + Math.random() * 0.05, 8, 8);
+            const material = new THREE.MeshBasicMaterial({
+                color: Math.random() > 0.5 ? 0xff6600 : 0xffaa00,
+                transparent: true,
+                opacity: 0.8
+            });
             
-            // Миксер для анимации сундука
-            if (gltf.animations && gltf.animations.length > 0) {
-                this.chestMixer = new THREE.AnimationMixer(this.chest);
-                this.chestAnimations = {};
-                gltf.animations.forEach(clip => {
-                    this.chestAnimations[clip.name] = this.chestMixer.clipAction(clip);
-                });
-                this.chestOpen = false;
-                console.log('📦 Сундук с анимациями:', Object.keys(this.chestAnimations));
-            }
-        });
-        
-        console.log('🏠 Хаб загружается...');
+            const particle = new THREE.Mesh(geometry, material);
+            particle.position.set(
+                (Math.random() - 0.5) * 0.5,
+                Math.random() * 0.5,
+                (Math.random() - 0.5) * 0.5
+            );
+            
+            this.fireParticles.push({
+                mesh: particle,
+                velocity: 0.5 + Math.random() * 1,
+                life: Math.random()
+            });
+            
+            this.scene.add(particle);
+        }
     }
     
     loadDog() {
         this.loader.load('bulldog.glb', (gltf) => {
             this.dog = gltf.scene;
             this.dog.scale.set(1, 1, 1);
-            this.dog.position.set(0, 0.15, 0); // Стоит на траве
+            // Появляется на краю леса, далеко от костра
+            this.dog.position.set(-10, 0.15, -8);
+            this.dog.rotation.y = Math.PI / 4; // Смотрит в сторону костра
             
             this.applyTextureToModel(this.dog, this.selectedSkin);
             this.scene.add(this.dog);
             this.setupAnimations(gltf);
             
-            // Загружаем компаньона после собаки
-            this.loadBat();
+            // Показываем подсказку
+            setTimeout(() => {
+                this.showNotification('🌙 Найди источник света в темноте...');
+            }, 2000);
+            
+            // Мышь сидит у костра
+            this.loadBatAtCampfire();
         });
     }
     
-    loadBat() {
-        // Загружаем текстуру мыши
+    loadBatAtCampfire() {
+        // Мышь сидит у костра, одинокая и грустная
         const batTexture = new THREE.TextureLoader().load('textures/monster_bat_001A.png');
         batTexture.flipY = false;
         
         this.loader.load('bat.glb', (gltf) => {
             this.bat = gltf.scene;
-            this.bat.scale.set(0.3, 0.3, 0.3);
+            this.bat.scale.set(0.35, 0.35, 0.35);
             
-            // Применяем текстуру
+            // Сидит на пеньке у костра
+            this.bat.position.set(3.5, 0.5, 3.5);
+            this.bat.rotation.y = -Math.PI / 4; // Смотрит на костёр
+            
+            // Текстура
             this.bat.traverse((child) => {
                 if (child.isMesh) {
                     child.material = new THREE.MeshStandardMaterial({
@@ -415,15 +612,23 @@ class BadrikGame {
             
             this.scene.add(this.bat);
             
-            // Анимация полёта
+            // Анимация (медленное дыхание)
             if (gltf.animations && gltf.animations.length > 0) {
                 this.batMixer = new THREE.AnimationMixer(this.bat);
-                const flyClip = gltf.animations.find(c => c.name.includes('idle_bat'));
-                if (flyClip) {
-                    this.batMixer.clipAction(flyClip).play();
-                    console.log('🦇 Мышь с текстурой!');
+                const idleClip = gltf.animations.find(c => c.name.includes('idle_bat'));
+                if (idleClip) {
+                    const action = this.batMixer.clipAction(idleClip);
+                    action.timeScale = 0.5; // Медленно, грустно
+                    action.play();
                 }
             }
+            
+            // Система дружбы
+            this.batFriendship = 0; // 0-100
+            this.batIsCompanion = false;
+            this.batMet = false;
+            
+            console.log('🦇 Мышь сидит у костра, ждёт друга...');
         });
     }
 
@@ -462,7 +667,6 @@ class BadrikGame {
             if (e.key === '2') this.toggleLay();
             if (e.key === '3') this.doScratch();
             if (e.key === ' ') this.jump();
-            if (e.key.toLowerCase() === 'e') this.openChest(); // E = открыть сундук
         });
         
         window.addEventListener('keyup', (e) => {
@@ -775,96 +979,289 @@ class BadrikGame {
     animate() {
         requestAnimationFrame(() => this.animate());
         const delta = this.clock.getDelta();
+        const time = Date.now() * 0.001;
         
         if (this.mixer) this.mixer.update(delta);
         if (this.batMixer) this.batMixer.update(delta);
-        if (this.chestMixer) this.chestMixer.update(delta);
         
         this.updateMovement(delta);
         this.updateBat(delta);
-        this.updateChestInteraction();
+        this.updateAtmosphere(time, delta);
         this.updateCamera();
         this.renderer.render(this.scene, this.camera);
     }
     
-    updateChestInteraction() {
-        if (!this.dog || !this.chest) return;
-        
-        const dist = this.dog.position.distanceTo(this.chest.position);
-        const wasNear = this.nearChest;
-        this.nearChest = dist < 2;
-        
-        // Показываем подсказку
-        let hint = document.getElementById('chest-hint');
-        if (!hint) {
-            hint = document.createElement('div');
-            hint.id = 'chest-hint';
-            hint.innerHTML = 'Нажми <b>E</b> чтобы открыть';
-            hint.style.cssText = 'position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.7);color:#fff;padding:10px 20px;border-radius:10px;font-size:16px;display:none;z-index:100;';
-            document.body.appendChild(hint);
+    updateAtmosphere(time, delta) {
+        // Мерцание костра
+        if (this.fireLight) {
+            this.fireLight.intensity = 2 + Math.sin(time * 8) * 0.5 + Math.sin(time * 12) * 0.3;
+            this.fireLight2.intensity = 1 + Math.sin(time * 10 + 1) * 0.4;
         }
         
-        if (this.nearChest && !this.chestOpen) {
-            hint.style.display = 'block';
-        } else {
-            hint.style.display = 'none';
+        // Частицы огня
+        if (this.fireParticles) {
+            this.fireParticles.forEach(p => {
+                p.life += delta * p.velocity;
+                p.mesh.position.y = (p.life % 1) * 1.5;
+                p.mesh.position.x = Math.sin(time * 3 + p.life * 5) * 0.2;
+                p.mesh.position.z = Math.cos(time * 2 + p.life * 4) * 0.2;
+                p.mesh.material.opacity = 1 - (p.life % 1);
+                
+                const scale = 0.05 + (1 - (p.life % 1)) * 0.1;
+                p.mesh.scale.set(scale, scale, scale);
+            });
         }
-    }
-    
-    openChest() {
-        if (!this.nearChest || this.chestOpen || !this.chestAnimations) return;
         
-        // Ищем анимацию открытия
-        const openAnim = Object.keys(this.chestAnimations).find(k => k.includes('open') && !k.includes('idle'));
-        if (openAnim) {
-            const action = this.chestAnimations[openAnim];
-            action.reset();
-            action.setLoop(THREE.LoopOnce);
-            action.clampWhenFinished = true;
-            action.play();
-            this.chestOpen = true;
-            
-            // Звук открытия
-            const sound = new Audio('Destruction/WoodenChairBarre21.mp3');
-            sound.volume = 0.5;
-            sound.play();
-            
-            console.log('📦 Сундук открыт!');
+        // Светлячки
+        if (this.fireflies) {
+            this.fireflies.forEach(f => {
+                f.glowPhase += delta * f.speed;
+                
+                // Мерцание
+                const glow = Math.sin(f.glowPhase) * 0.5 + 0.5;
+                f.mesh.material.opacity = glow * 0.8;
+                f.light.intensity = glow * 0.3;
+                
+                // Плавное движение
+                f.mesh.position.x += Math.sin(time * f.speed + f.phase) * 0.01;
+                f.mesh.position.z += Math.cos(time * f.speed * 0.7 + f.phase) * 0.01;
+                f.mesh.position.y = f.baseY + Math.sin(time * 0.5 + f.phase) * 0.3;
+            });
+        }
+        
+        // Мягкое мерцание звёзд
+        if (this.stars) {
+            this.stars.material.opacity = 0.6 + Math.sin(time * 0.5) * 0.2;
         }
     }
     
     updateBat(delta) {
         if (!this.bat || !this.dog) return;
         
-        // Мышка летит сзади-сбоку от собаки
-        const offsetX = -0.6; // Сбоку
-        const offsetZ = -0.8; // Сзади
-        const height = 0.7; // Высота
+        const time = Date.now() * 0.001;
         
-        // Учитываем поворот собаки
-        const angle = this.dog.rotation.y;
-        const worldOffsetX = Math.cos(angle) * offsetX - Math.sin(angle) * offsetZ;
-        const worldOffsetZ = Math.sin(angle) * offsetX + Math.cos(angle) * offsetZ;
+        // Если мышь ещё не компаньон — проверяем расстояние для встречи
+        if (!this.batIsCompanion) {
+            const dist = this.dog.position.distanceTo(this.bat.position);
+            
+            // Мышь смотрит на собаку когда та близко
+            if (dist < 8) {
+                const lookAngle = Math.atan2(
+                    this.dog.position.x - this.bat.position.x,
+                    this.dog.position.z - this.bat.position.z
+                );
+                this.bat.rotation.y += (lookAngle - this.bat.rotation.y) * 0.05;
+            }
+            
+            // Начало диалога при приближении
+            if (dist < 3 && !this.batMet) {
+                this.batMet = true;
+                this.showBatDialogue();
+            }
+            
+            // Грустное покачивание на месте
+            this.bat.position.y = 0.5 + Math.sin(time * 2) * 0.03;
+            
+        } else {
+            // Компаньон летит за собакой
+            const offsetX = -0.6;
+            const offsetZ = -0.8;
+            const height = 0.7;
+            
+            const angle = this.dog.rotation.y;
+            const worldOffsetX = Math.cos(angle) * offsetX - Math.sin(angle) * offsetZ;
+            const worldOffsetZ = Math.sin(angle) * offsetX + Math.cos(angle) * offsetZ;
+            
+            this.batAngle += delta * 3;
+            const bob = Math.sin(this.batAngle) * 0.1;
+            const sway = Math.sin(this.batAngle * 0.7) * 0.05;
+            
+            const targetX = this.dog.position.x + worldOffsetX + sway;
+            const targetY = this.dog.position.y + height + bob;
+            const targetZ = this.dog.position.z + worldOffsetZ;
+            
+            this.bat.position.x += (targetX - this.bat.position.x) * 0.08;
+            this.bat.position.y += (targetY - this.bat.position.y) * 0.12;
+            this.bat.position.z += (targetZ - this.bat.position.z) * 0.08;
+            
+            const targetRotY = this.dog.rotation.y + 0.3;
+            this.bat.rotation.y += (targetRotY - this.bat.rotation.y) * 0.1;
+        }
+    }
+    
+    showBatDialogue() {
+        // Создаём UI диалога
+        const dialogBox = document.createElement('div');
+        dialogBox.id = 'dialogue-box';
+        dialogBox.innerHTML = `
+            <div class="dialogue-content">
+                <div class="speaker">🦇 ???</div>
+                <div class="text" id="dialogue-text"></div>
+                <div class="choices" id="dialogue-choices"></div>
+            </div>
+        `;
+        dialogBox.style.cssText = `
+            position: fixed;
+            bottom: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(180deg, rgba(20,20,40,0.95) 0%, rgba(10,10,30,0.98) 100%);
+            border: 2px solid rgba(255,150,50,0.5);
+            border-radius: 15px;
+            padding: 20px 30px;
+            color: #fff;
+            font-family: 'Georgia', serif;
+            max-width: 600px;
+            z-index: 1000;
+            box-shadow: 0 0 30px rgba(255,100,0,0.3);
+        `;
+        document.body.appendChild(dialogBox);
         
-        // Покачивание
-        this.batAngle += delta * 3;
-        const bob = Math.sin(this.batAngle) * 0.1;
-        const sway = Math.sin(this.batAngle * 0.7) * 0.05;
+        // Диалоги
+        const dialogues = [
+            {
+                speaker: '🦇 ???',
+                text: '*вздрагивает* ...Кто здесь? *прижимает крылья*',
+                choices: [
+                    { text: '*осторожно подойти и сесть рядом*', next: 1, friendship: 15 },
+                    { text: '*тихо гавкнуть в знак приветствия*', next: 2, friendship: 10 }
+                ]
+            },
+            {
+                speaker: '🦇 Летучая мышь',
+                text: '...Ты не собираешься меня прогнать? Все обычно боятся... или злятся.',
+                choices: [
+                    { text: '*лечь рядом, показывая что не опасен*', next: 3, friendship: 20 },
+                    { text: '*наклонить голову, слушая*', next: 3, friendship: 15 }
+                ]
+            },
+            {
+                speaker: '🦇 Летучая мышь',
+                text: '*удивлённо* Ты... тоже один? Я вижу это в твоих глазах...',
+                choices: [
+                    { text: '*грустно кивнуть*', next: 3, friendship: 15 },
+                    { text: '*посмотреть на звёзды*', next: 3, friendship: 10 }
+                ]
+            },
+            {
+                speaker: '🦇 Летучая мышь',
+                text: 'Меня зовут... впрочем, это неважно. Давно никто не спрашивал. *пауза* А ты... ты ищешь дорогу домой, да?',
+                choices: [
+                    { text: '*решительно кивнуть*', next: 4, friendship: 10 },
+                    { text: '*неуверенно посмотреть вдаль*', next: 4, friendship: 5 }
+                ]
+            },
+            {
+                speaker: '🦇 Мила',
+                text: 'Мила. Меня зовут Мила. *расправляет крылья* Может... мы могли бы искать вместе? Я знаю этот лес. А одной так... холодно.',
+                choices: [
+                    { text: '*радостно вильнуть хвостом* Конечно!', next: 'end', friendship: 25, companion: true },
+                    { text: '*задуматься* Мне нужно идти одному...', next: 'end', friendship: 0, companion: false }
+                ]
+            }
+        ];
         
-        // Целевая позиция
-        const targetX = this.dog.position.x + worldOffsetX + sway;
-        const targetY = this.dog.position.y + height + bob;
-        const targetZ = this.dog.position.z + worldOffsetZ;
+        let currentDialogue = 0;
         
-        // Плавное следование
-        this.bat.position.x += (targetX - this.bat.position.x) * 0.08;
-        this.bat.position.y += (targetY - this.bat.position.y) * 0.12;
-        this.bat.position.z += (targetZ - this.bat.position.z) * 0.08;
+        const showDialogue = (index) => {
+            const d = dialogues[index];
+            document.querySelector('.speaker').textContent = d.speaker;
+            
+            // Эффект печатающегося текста
+            const textEl = document.getElementById('dialogue-text');
+            textEl.textContent = '';
+            let charIndex = 0;
+            const typeInterval = setInterval(() => {
+                if (charIndex < d.text.length) {
+                    textEl.textContent += d.text[charIndex];
+                    charIndex++;
+                } else {
+                    clearInterval(typeInterval);
+                    showChoices(d.choices);
+                }
+            }, 30);
+        };
         
-        // Мышка смотрит в ту же сторону что и собака (чуть развёрнута)
-        const targetRotY = this.dog.rotation.y + 0.3;
-        this.bat.rotation.y += (targetRotY - this.bat.rotation.y) * 0.1;
+        const showChoices = (choices) => {
+            const choicesEl = document.getElementById('dialogue-choices');
+            choicesEl.innerHTML = '';
+            
+            choices.forEach((choice, i) => {
+                const btn = document.createElement('button');
+                btn.textContent = choice.text;
+                btn.style.cssText = `
+                    display: block;
+                    width: 100%;
+                    margin: 8px 0;
+                    padding: 12px 20px;
+                    background: rgba(255,150,50,0.2);
+                    border: 1px solid rgba(255,150,50,0.5);
+                    border-radius: 8px;
+                    color: #fff;
+                    font-size: 14px;
+                    cursor: pointer;
+                    text-align: left;
+                    transition: all 0.2s;
+                `;
+                btn.onmouseover = () => btn.style.background = 'rgba(255,150,50,0.4)';
+                btn.onmouseout = () => btn.style.background = 'rgba(255,150,50,0.2)';
+                
+                btn.onclick = () => {
+                    this.batFriendship += choice.friendship || 0;
+                    
+                    if (choice.next === 'end') {
+                        dialogBox.remove();
+                        if (choice.companion) {
+                            this.batIsCompanion = true;
+                            this.showNotification('🦇 Мила присоединилась к вам!');
+                            console.log('💕 Дружба: ' + this.batFriendship);
+                        } else {
+                            this.showNotification('Мила остаётся у костра...');
+                        }
+                    } else {
+                        showDialogue(choice.next);
+                    }
+                };
+                
+                choicesEl.appendChild(btn);
+            });
+        };
+        
+        showDialogue(0);
+    }
+    
+    showNotification(text) {
+        const notif = document.createElement('div');
+        notif.textContent = text;
+        notif.style.cssText = `
+            position: fixed;
+            top: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.8);
+            color: #ffcc66;
+            padding: 15px 30px;
+            border-radius: 10px;
+            font-size: 18px;
+            z-index: 1000;
+            animation: fadeInOut 3s forwards;
+        `;
+        document.body.appendChild(notif);
+        
+        setTimeout(() => notif.remove(), 3000);
     }
 }
+
+// CSS для анимации
+const style = document.createElement('style');
+style.textContent = `
+    @keyframes fadeInOut {
+        0% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+        15% { opacity: 1; transform: translateX(-50%) translateY(0); }
+        85% { opacity: 1; transform: translateX(-50%) translateY(0); }
+        100% { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+    }
+`;
+document.head.appendChild(style);
 
 window.addEventListener('DOMContentLoaded', () => new BadrikGame());
