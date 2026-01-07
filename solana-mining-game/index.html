@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solana Mining Game - Добывай криптовалюту!</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">
+                <h1>⛏️ Solana Miner</h1>
+            </div>
+            <div class="wallet-section">
+                <button id="connectWallet" class="btn btn-primary">
+                    🔗 Подключить кошелёк
+                </button>
+                <div id="walletInfo" class="wallet-info" style="display: none;">
+                    <span id="walletAddress"></span>
+                    <span id="walletBalance">0 SOL</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Game Area -->
+        <div class="game-area">
+            <!-- Mining Status -->
+            <div class="mining-status">
+                <div class="status-card">
+                    <h2>⚡ Энергия</h2>
+                    <div class="energy-bar">
+                        <div id="energyFill" class="energy-fill"></div>
+                    </div>
+                    <p class="energy-text">
+                        <span id="currentEnergy">1000</span> / <span id="maxEnergy">1000</span>
+                    </p>
+                    <p class="regeneration-info">
+                        +<span id="energyRegen">10</span> энергии в минуту
+                    </p>
+                </div>
+
+                <div class="status-card">
+                    <h2>💰 Баланс токенов</h2>
+                    <p class="balance-amount" id="tokenBalance">0.000</p>
+                    <p class="balance-label">MINE Tokens</p>
+                </div>
+
+                <div class="status-card">
+                    <h2>📊 Статистика</h2>
+                    <p>Всего добыто: <span id="totalMined">0</span></p>
+                    <p>Хэшрейт: <span id="hashrate">0</span> H/s</p>
+                    <p>Найдено блоков: <span id="blocksFound">0</span></p>
+                </div>
+            </div>
+
+            <!-- Mining Area -->
+            <div class="mining-area">
+                <div class="mining-visual">
+                    <canvas id="miningCanvas" width="600" height="400"></canvas>
+                    <div id="hashDisplay" class="hash-display"></div>
+                </div>
+
+                <div class="mining-controls">
+                    <button id="startMining" class="btn btn-mine btn-large">
+                        ⛏️ НАЧАТЬ МАЙНИНГ
+                    </button>
+                    <button id="stopMining" class="btn btn-stop btn-large" style="display: none;">
+                        ⏸️ ОСТАНОВИТЬ
+                    </button>
+
+                    <div class="mining-mode">
+                        <p>Режим: <span id="currentMode">Обычный (1×)</span></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Boost Shop -->
+            <div class="boost-shop">
+                <h2>🚀 Магазин бустов</h2>
+
+                <div class="boosts-grid">
+                    <!-- Energy Boosts -->
+                    <div class="boost-card">
+                        <div class="boost-icon">⚡</div>
+                        <h3>Energy +100</h3>
+                        <p class="boost-description">Мгновенно восстановить 100 энергии</p>
+                        <p class="boost-price">0.01 SOL</p>
+                        <button class="btn btn-buy" data-boost="energy-100">Купить</button>
+                    </div>
+
+                    <div class="boost-card">
+                        <div class="boost-icon">⚡⚡</div>
+                        <h3>Energy Max</h3>
+                        <p class="boost-description">Полное восстановление энергии</p>
+                        <p class="boost-price">0.05 SOL</p>
+                        <button class="btn btn-buy" data-boost="energy-max">Купить</button>
+                    </div>
+
+                    <!-- Speed Boosts -->
+                    <div class="boost-card boost-premium">
+                        <div class="boost-icon">🔥</div>
+                        <h3>Turbo Mode</h3>
+                        <p class="boost-description">Ускорение майнинга 5× на 1 час</p>
+                        <p class="boost-price">0.1 SOL</p>
+                        <button class="btn btn-buy" data-boost="turbo">Купить</button>
+                    </div>
+
+                    <div class="boost-card boost-premium">
+                        <div class="boost-icon">💨</div>
+                        <h3>Super Mode</h3>
+                        <p class="boost-description">Ускорение майнинга 10× на 1 час</p>
+                        <p class="boost-price">0.2 SOL</p>
+                        <button class="btn btn-buy" data-boost="super">Купить</button>
+                    </div>
+
+                    <div class="boost-card boost-legendary">
+                        <div class="boost-icon">⚡🔥</div>
+                        <h3>Nitro Mode</h3>
+                        <p class="boost-description">Ускорение майнинга 20× на 1 час</p>
+                        <p class="boost-price">0.5 SOL</p>
+                        <button class="btn btn-buy" data-boost="nitro">Купить</button>
+                    </div>
+
+                    <!-- Offline Mining -->
+                    <div class="boost-card boost-legendary">
+                        <div class="boost-icon">🌙</div>
+                        <h3>Offline Mining</h3>
+                        <p class="boost-description">Сервер майнит за вас 24 часа</p>
+                        <p class="boost-price">1.0 SOL</p>
+                        <button class="btn btn-buy" data-boost="offline">Купить</button>
+                    </div>
+
+                    <!-- Upgrades -->
+                    <div class="boost-card">
+                        <div class="boost-icon">📈</div>
+                        <h3>Energy Cap +500</h3>
+                        <p class="boost-description">Увеличить максимум энергии на 500</p>
+                        <p class="boost-price">0.15 SOL</p>
+                        <button class="btn btn-buy" data-boost="energy-cap">Купить</button>
+                    </div>
+
+                    <div class="boost-card">
+                        <div class="boost-icon">♻️</div>
+                        <h3>Regen +5/min</h3>
+                        <p class="boost-description">Увеличить регенерацию на 5/мин</p>
+                        <p class="boost-price">0.2 SOL</p>
+                        <button class="btn btn-buy" data-boost="regen">Купить</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Boosts -->
+            <div class="active-boosts">
+                <h3>🎯 Активные бусты</h3>
+                <div id="activeBoostsList" class="active-boosts-list">
+                    <p class="no-boosts">Нет активных бустов</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Pool Info -->
+        <div class="pool-info">
+            <h2>🏊 Общий пул майнеров</h2>
+            <div class="pool-stats">
+                <div class="pool-stat">
+                    <p class="stat-label">Активных майнеров</p>
+                    <p class="stat-value" id="activeMinersPer">0</p>
+                </div>
+                <div class="pool-stat">
+                    <p class="stat-label">Общий хэшрейт пула</p>
+                    <p class="stat-value" id="poolHashrate">0 H/s</p>
+                </div>
+                <div class="pool-stat">
+                    <p class="stat-label">Ваша доля в пуле</p>
+                    <p class="stat-value" id="poolShare">0%</p>
+                </div>
+                <div class="pool-stat">
+                    <p class="stat-label">Награда от пула</p>
+                    <p class="stat-value" id="poolRewards">0 MINE</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification System -->
+    <div id="notifications" class="notifications"></div>
+
+    <!-- Scripts -->
+    <script type="module" src="mining.js"></script>
+</body>
+</html>
